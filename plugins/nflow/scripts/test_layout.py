@@ -531,7 +531,7 @@ class LayoutTest(unittest.TestCase):
     def test_old_vocabulary_is_gone(self):
         """No file names the old unit of work or a versioned format; this file is scanned too."""
         offenders = []
-        files = [REPO / "README.md"]
+        files = [REPO / "README.md", *sorted((REPO / "docs").glob("*.md"))]
         for root, dirs, names in os.walk(PLUGIN):
             dirs[:] = [d for d in dirs if d not in VOCABULARY_SKIP_DIRS]
             files += [Path(root) / n for n in names if n not in VOCABULARY_SKIP_FILES]

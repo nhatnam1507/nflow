@@ -89,7 +89,7 @@ Every `raise` in `tasks/`, `plans/`, `hooks/` and the top-level scripts must be 
 | `hooks/hooks.json` | `scripts/hooks/test_hooks_json.py` (exact content); one rule per `if`; format and plan hooks stay on `*.go` and `*.md` |
 | an error code | `CODES` in `utils/errors.py` |
 | an eval case, grader or enforced rule | the two maps in `plugins/nflow/evals/README.md` (`evals/test_readme.py`); every eval dir needs a `case.yaml` and an executable `scaffold.sh` if it names one |
-| doc text (README, `CLAUDE.md`, evals README) | pins in `scripts/test_docs.py`, `evals/test_readme.py`, `evals/test_real_claude.py` |
+| doc text (README, `docs/*.md`, `CLAUDE.md`, evals README) | pins in `scripts/test_docs.py`, `evals/test_readme.py`, `evals/test_real_claude.py` |
 | the progress output format | `evals/progress.py`, `evals/test_progress.py` and the `### Progress` text of `plugins/nflow/evals/README.md` |
 | any plugin change that ships | `version` in `plugins/nflow/.claude-plugin/plugin.json` |
 

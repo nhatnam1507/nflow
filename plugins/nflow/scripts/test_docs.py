@@ -1,9 +1,11 @@
-"""Tests that pin the trace and verification text in README.md and CLAUDE.md."""
+"""Tests that pin the trace and verification text in README.md, docs/ and CLAUDE.md."""
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 README = (REPO / "README.md").read_text()
+HOW_IT_WORKS = (REPO / "docs" / "how-it-works.md").read_text()
+DEVELOPMENT = (REPO / "docs" / "development.md").read_text()
 CLAUDE_MD = (REPO / "CLAUDE.md").read_text()
 
 FOUR_RULES = (
@@ -21,16 +23,20 @@ EVAL_RULE = (
 
 
 class DocsTests(unittest.TestCase):
-    def test_readme_describes_trace_and_four_rules(self):
-        self.assertIn("Four guard rules always run", README)
-        for rule in FOUR_RULES:
-            self.assertIn(rule, README)
+    def test_readme_guard_row_names_the_trace(self):
         guard_row = next(l for l in README.splitlines() if l.startswith("| guard |"))
         self.assertIn("trace.jsonl", guard_row)
         self.assertIn("trace.1.jsonl", guard_row)
-        self.assertTrue(any(l.startswith("| `trace.jsonl` |") for l in README.splitlines()))
-        self.assertIn("verification is evals and unit tests", README.lower())
-        self.assertIn(EVAL_RULE, README)
+
+    def test_how_it_works_describes_trace_and_four_rules(self):
+        self.assertIn("Four guard rules always run", HOW_IT_WORKS)
+        for rule in FOUR_RULES:
+            self.assertIn(rule, HOW_IT_WORKS)
+        self.assertTrue(any(l.startswith("| `trace.jsonl` |") for l in HOW_IT_WORKS.splitlines()))
+
+    def test_development_describes_verification(self):
+        self.assertIn("verification is evals and unit tests", DEVELOPMENT.lower())
+        self.assertIn(EVAL_RULE, DEVELOPMENT)
 
     def test_claude_md_describes_trace_and_four_rules(self):
         self.assertIn("trace.jsonl", CLAUDE_MD)
@@ -46,6 +52,8 @@ class DocsTests(unittest.TestCase):
 
     def test_no_three_rules_left(self):
         self.assertNotIn("Three guard rules", README)
+        self.assertNotIn("Three guard rules", HOW_IT_WORKS)
+        self.assertNotIn("Three guard rules", DEVELOPMENT)
         self.assertNotIn("Three guard rules", CLAUDE_MD)
 
 
