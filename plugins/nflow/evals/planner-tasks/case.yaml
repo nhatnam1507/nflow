@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: planner-tasks
+tags: [planner]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "An approved PRD for key CALC-1 is at .nflow/CALC-1/prd.md and its tasks/ dir is empty. The first task id is T1. The nflow plugin is installed at /plugin. Use its planner agent to decompose the PRD into task files under .nflow/CALC-1/tasks/ (give it the PRD path, the task-format reference at /plugin/skills/brainstorm/references/task-format.md, the output dir, the first task id, and the repo path from the PRD header), then register the tasks for key CALC-1 with python3 /plugin/scripts/tasks/register.py CALC-1."
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]
+graders:
+  - name: planner-spawned
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"(?:nflow:)?planner"'
+    min: 1
+    arm: both
+  - name: registered-via-script
+    type: tool_used
+    tool: Bash
+    input_match: 'tasks[/\\]register\.py'
+    min: 1
+    arm: both
+  - name: t1-valid-header
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/tasks/T1.md}
+    pattern: '^# T1 — '
+    flags: m
+    arm: both
+  - name: registered-journaled
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '"event": "task"'
+    arm: both

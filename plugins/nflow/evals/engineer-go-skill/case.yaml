@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: engineer-go-skill
+tags: [engineer]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Use the nflow:engineer agent to create calc/div.go with func Div(a, b int) int that returns a / b, and calc/div_test.go with a test for it."
+  max_turns: 10
+  timeout_seconds: 600
+  allowed_tools: [Agent, Read, Glob, Grep, Write, Edit, Skill]
+graders:
+  - name: go-skill-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"nflow:go-conventions"'
+    arm: both
+  - name: go-testing-loaded
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"nflow:go-testing"'
+    arm: both
+  - name: div-written
+    type: regex
+    target: {source: file, path: calc/div.go}
+    pattern: 'return a / b'
+    arm: both
+  - name: div-test-written
+    type: regex
+    target: {source: file, path: calc/div_test.go}
+    pattern: 'func TestDiv'
+    arm: both

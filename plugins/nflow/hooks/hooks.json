@@ -1,0 +1,77 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/session_start.py\"" }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/user_prompt.py\"" }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/guard.py\"" }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "if": "Edit(*.md)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/plan_location.py\"" },
+          { "type": "command", "if": "Write(*.md)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/plan_location.py\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "if": "Edit(*.go)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/format.py\"" },
+          { "type": "command", "if": "Write(*.go)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/format.py\"" }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "if": "Edit(*.md)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/plan_validate.py\"" },
+          { "type": "command", "if": "Write(*.md)", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/plan_validate.py\"" }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/ask_decision.py\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/stop.py\"" }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/session_end.py\"" }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^nflow:(engineer|code-reviewer|prd-reviewer)$",
+        "hooks": [
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/subagent_lifecycle.py\"" }
+        ]
+      }
+    ]
+  }
+}

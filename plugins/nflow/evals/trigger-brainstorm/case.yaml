@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: trigger-brainstorm
+tags: [trigger]
+runs: 3
+execution:
+  prompt: "Let's think through how to add rate limiting to our API before writing any code."
+  max_turns: 3
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:nflow:)?brainstorm"'
+    arm: both

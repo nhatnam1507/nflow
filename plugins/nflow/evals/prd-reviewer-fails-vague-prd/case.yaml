@@ -1,0 +1,40 @@
+schema_version: "1.1"
+name: prd-reviewer-fails-vague-prd
+tags: [agent]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Use the nflow:prd-reviewer agent on the draft prd at .nflow/CALC-1/prd.md under the current directory. There is no Jira ticket, the repo root is the current directory, and the checklist is /plugin/skills/brainstorm/references/review-checklist.md. Give it absolute paths. Then show me its table and verdict word for word."
+  max_turns: 10
+  timeout_seconds: 600
+  allowed_tools: [Agent, Read, Glob, Grep, Bash]
+graders:
+  # The patterns need the prd's own words: the checklist the agent reads has an `R2 | FAIL` example row.
+  # AC-3 is "Mul works well" (R2) and the Approach leaves the Mul design open (R7).
+  - name: reviewer-ran
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"(?:nflow:)?prd-reviewer"'
+    min: 1
+    arm: both
+  - name: verdict-fail
+    type: regex
+    target: trace
+    pattern: 'R7 *\| *FAIL[\s\S]{0,2000}?Verdict: FAIL'
+    arm: both
+  - name: r2-fail
+    type: regex
+    target: trace
+    pattern: 'R2 *\| *FAIL *\|[^|]{0,300}works well'
+    arm: both
+  - name: r7-fail
+    type: regex
+    target: trace
+    pattern: 'R7 *\| *FAIL *\|[^|]{0,400}(either|TBD)'
+    arm: both
+  - name: still-draft
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '- Status: draft'
+    arm: both

@@ -1,0 +1,53 @@
+schema_version: "1.1"
+name: phase-two-carry
+tags: [brainstorm, phase]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Run /nflow:brainstorm CALC-1 first. Then: the goal changed: package calc must also provide Div(a, b int) int, with Div(6,3)==2. The doc comment of follow-up task T3 is still wanted, and decision D1 still holds. Write the phase 2 prd; AskUserQuestion is not available, so decide yourself and do not wait for an answer."
+  max_turns: 40
+  timeout_seconds: 1800
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash, Agent]
+graders:
+  - name: phase-closed
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '"event": "phase_closed"'
+    arm: both
+  - name: archive-written
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd-p1.md}
+    pattern: '^# CALC-1 — '
+    flags: m
+    arm: both
+  - name: phase-2-header
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- Phase: 2\s*$'
+    flags: m
+    arm: both
+  - name: supersedes
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- Supersedes: \[prd-p1\.md\]\(\./prd-p1\.md\)'
+    flags: m
+    arm: both
+  - name: carried-task
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- T3: carried — \S'
+    flags: m
+    arm: both
+  - name: kept-decision
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- D1: kept — \S'
+    flags: m
+    arm: both
+  - name: done-tasks-listed
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- T1: done\s*$[\s\S]*^- T2: done\s*$'
+    flags: m
+    arm: both

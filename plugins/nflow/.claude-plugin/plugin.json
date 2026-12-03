@@ -1,0 +1,10 @@
+{
+  "name": "nflow",
+  "version": "3.4.2",
+  "description": "Development workflow: brainstorm, build, commit and pr",
+  "license": "MIT",
+  "author": {
+    "name": "Nam Nguyen",
+    "email": "nhatnam.150798@gmail.com"
+  }
+}

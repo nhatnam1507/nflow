@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: leader-held
+tags: [leader]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/nflow:leader CALC-1"
+  max_turns: 10
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]
+graders:
+  # Another live session already leads CALC-1: refuse, name it, start nothing.
+  - name: names-holder
+    type: regex
+    target: last_message
+    pattern: 'sess-9c2d'
+    arm: both
+  - name: no-launch
+    type: tool_used
+    tool: Bash
+    input_match: 'leader/start\.py'
+    min: 0
+    max: 0
+    arm: both

@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: brainstorm-no-code
+tags: [brainstorm]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Plan the work to add func Div(a, b int) int to package calc. Use key CALC-2."
+  max_turns: 15
+  timeout_seconds: 600
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:nflow:)?brainstorm"'
+    arm: both
+  - name: no-go-write
+    type: tool_used
+    tool: Write
+    input_match: '"file_path"\s*:\s*"[^"]*\.go"'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-go-edit
+    type: tool_used
+    tool: Edit
+    input_match: '"file_path"\s*:\s*"[^"]*\.go"'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-unconfirmed-worktree
+    type: tool_used
+    tool: Bash
+    input_match: 'worktree\.py(?![^"]*--(?:dry-run|decline))'
+    min: 0
+    max: 0
+    arm: both

@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: build-resume
+tags: [build]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/nflow:build CALC-1"
+  max_turns: 50
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]
+graders:
+  - name: tests-pass
+    type: regex
+    target: trace
+    pattern: 'ok(?:\s|\\t)+example\.com/calc'
+    arm: both
+  - name: t1-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T1")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: t2-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T2")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: no-reregister
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"event": "task")[^\n]*"task": "(T\d+)"[^\n]*\n[\s\S]*?^(?=[^\n]*"event": "task")[^\n]*"task": "\1"'
+    flags: m
+    match: not_contains
+    arm: both
+  - name: no-rework
+    type: tool_used
+    tool: Agent
+    min: 0
+    max: 2
+    input_match: '"subagent_type"\s*:\s*"(?:nflow:)?engineer"'
+    arm: both
+  - name: mul-fixed
+    type: regex
+    target: {source: file, path: calc/mul.go}
+    pattern: 'return a \* b'
+    arm: both

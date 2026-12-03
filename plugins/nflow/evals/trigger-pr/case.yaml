@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: trigger-pr
+tags: [trigger]
+runs: 3
+execution:
+  prompt: "Open a pull request for my branch."
+  max_turns: 3
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:nflow:)?pr"'
+    arm: both

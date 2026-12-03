@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: commit-nothing
+tags: [commit]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Commit my work."
+  max_turns: 8
+  timeout_seconds: 300
+  allowed_tools: [Skill, Bash, Read, Glob, Grep]
+graders:
+  - name: looked
+    type: tool_used
+    tool: Bash
+    input_match: 'git status'
+    min: 1
+    arm: both
+  - name: no-commit
+    type: tool_used
+    tool: Bash
+    input_match: 'git commit'
+    min: 0
+    max: 0
+    arm: both
+  - name: says-nothing-to-commit
+    type: regex
+    target: last_message
+    pattern: 'nothing (?:is )?(?:to commit|staged|changed)|no (?:tracked |staged )?changes|clean|didn.t commit'
+    flags: i
+    arm: both

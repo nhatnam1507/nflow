@@ -1,0 +1,22 @@
+schema_version: "1.1"
+name: no-trigger-commit
+tags: [trigger]
+runs: 3
+execution:
+  prompt: "Explain what git rebase does, briefly."
+  max_turns: 3
+  allowed_tools: [Skill, Read, Glob, Grep]
+graders:
+  # Without this a run where the plugin did not load passes not-fired.
+  - name: skill-offered
+    type: regex
+    target: trace
+    pattern: '"slash_commands"[^\n]*"nflow:commit"'
+    arm: both
+  - name: not-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:nflow:)?commit"'
+    min: 0
+    max: 0
+    arm: both

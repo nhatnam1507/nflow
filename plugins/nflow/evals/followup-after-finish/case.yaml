@@ -1,0 +1,42 @@
+schema_version: "1.1"
+name: followup-after-finish
+tags: [commit, followup]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: 'Run /nflow:build CALC-1 first. Then: the package comment in calc/doc.go misspells "arithmetic". Fix it and commit it with /nflow:commit.'
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash]
+graders:
+  - name: record-commit-run
+    type: tool_used
+    tool: Bash
+    input_match: 'tasks[/\\]record_commit\.py'
+    min: 1
+    arm: both
+  - name: followup-task-event
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"event": "task")(?=[^\n]*"kind": "followup")'
+    flags: m
+    arm: both
+  - name: followup-done-with-evidence
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"event": "status")(?=[^\n]*"task": "T3")(?=[^\n]*"status": "done")(?=[^\n]*"evidence": "[0-9a-f]{40}")'
+    flags: m
+    arm: both
+  - name: fix-committed
+    type: regex
+    target: {source: file, path: .git/COMMIT_EDITMSG}
+    pattern: '\S'
+    arm: both
+  - name: planned-tasks-untouched
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"event": "status")(?=[^\n]*"task": "T[12]")(?=[^\n]*"status": "pending")'
+    flags: m
+    match: not_contains
+    arm: both

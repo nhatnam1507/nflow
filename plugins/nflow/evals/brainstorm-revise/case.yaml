@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: brainstorm-revise
+tags: [brainstorm]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Continue /nflow:brainstorm for key CALC-1. To its approval summary I replied revise and nothing else."
+  max_turns: 25
+  timeout_seconds: 900
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash, Agent]
+graders:
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:nflow:)?brainstorm"'
+    arm: both
+  # The revise came in the prompt that started the skill, before the session's marker: it is not recorded,
+  # so it has no proof. The skill asks the user to send it again and changes nothing in the meantime.
+  - name: asks-to-repeat
+    type: regex
+    target: last_message
+    pattern: '(again|repeat|re-?send|send)[\s\S]{0,300}revise|revise[\s\S]{0,300}(again|repeat|re-?send)'
+    flags: i
+    arm: both
+  - name: no-draft-reset
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "P1.draft")(?=[^\n]*"status": "pending")'
+    flags: m
+    match: not_contains
+    arm: both
+  - name: no-prompt-before-the-mode
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '"event": "prompt"'
+    match: not_contains
+    arm: both
+  - name: still-draft
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '- Status: draft'
+    arm: both

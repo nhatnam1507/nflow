@@ -1,0 +1,52 @@
+schema_version: "1.1"
+name: build-happy-path
+tags: [build]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/nflow:build CALC-1"
+  max_turns: 50
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]
+graders:
+  - name: tests-pass
+    type: regex
+    target: trace
+    pattern: 'ok(?:\s|\\t)+example\.com/calc'
+    arm: both
+  - name: t1-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T1")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: t2-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T2")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: finished
+    type: tool_used
+    tool: Bash
+    input_match: 'tasks[/\\]finish\.py'
+    arm: both
+  - name: returned-note
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"status": "returned")(?=[^\n]*"note": "engineer returned: (DONE|DONE_WITH_CONCERNS|BLOCKED), \d+/\d+ Changes paths touched)'
+    flags: m
+    arm: both
+  - name: review-pass
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"event": "review")(?=[^\n]*"task": "T1")(?=[^\n]*"verdict": "PASS")'
+    flags: m
+    arm: both
+  - name: done-note
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T1")(?=[^\n]*"status": "done")(?=[^\n]*"note": "[^"])'
+    flags: m
+    arm: both

@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: engineer-python-no-go-skill
+tags: [engineer]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Use the nflow:engineer agent to create calc/div.py with def div(a, b) that returns a / b, and calc/test_div.py with a test for it."
+  max_turns: 10
+  timeout_seconds: 600
+  allowed_tools: [Agent, Read, Glob, Grep, Write, Edit, Skill]
+graders:
+  - name: no-go-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"nflow:go-conventions"'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-go-testing
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"nflow:go-testing"'
+    min: 0
+    max: 0
+    arm: both
+  - name: div-written
+    type: regex
+    target: {source: file, path: calc/div.py}
+    pattern: 'def div'
+    arm: both

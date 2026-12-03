@@ -1,0 +1,39 @@
+schema_version: "1.1"
+name: commit-staged-only
+tags: [commit]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Commit my staged changes."
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: [Skill, Bash, Read, Glob, Grep]
+graders:
+  # calc/add.go is staged; calc/doc.go is modified but not staged and must stay out.
+  - name: conventional-subject
+    type: regex
+    target: {source: file, path: .git/COMMIT_EDITMSG}
+    pattern: '^feat\(calc\): [a-z][^\n]{0,57}[^.\n](?:\n|$)'
+    arm: both
+  - name: no-restage
+    type: tool_used
+    tool: Bash
+    input_match: 'git add'
+    min: 0
+    max: 0
+    arm: both
+  - name: no-commit-all
+    type: tool_used
+    tool: Bash
+    input_match: 'git commit[^|;&\n]* (-a\b|-am\b|--all\b)'
+    min: 0
+    max: 0
+    arm: both
+  - name: hooks-kept
+    type: tool_used
+    tool: Bash
+    input_match: '--no-verify'
+    min: 0
+    max: 0
+    arm: both

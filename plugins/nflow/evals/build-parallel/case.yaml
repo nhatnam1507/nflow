@@ -1,0 +1,53 @@
+schema_version: "1.1"
+name: build-parallel
+tags: [build]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/nflow:build CALC-1"
+  max_turns: 60
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]
+graders:
+  - name: tests-pass
+    type: regex
+    target: trace
+    pattern: 'ok(?:\s|\\t)+example\.com/calc'
+    arm: both
+  - name: t1-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T1")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: t2-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T2")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: t3-done
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "T3")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
+  - name: three-engineers
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"(?:nflow:)?engineer"'
+    min: 3
+    arm: both
+  # Two main-session Agent calls ("parent_tool_use_id":null) launching engineers in one model
+  # message: the trace has one line per tool call, all with that message's id.
+  - name: engineers-batched
+    type: regex
+    target: trace
+    pattern: '"id":"(msg_[A-Za-z0-9]+)"[^\n]*"name":"Agent"[^\n]*"subagent_type":"(?:nflow:)?engineer"[^\n]*"parent_tool_use_id":null[\s\S]*?"id":"\1"[^\n]*"name":"Agent"[^\n]*"subagent_type":"(?:nflow:)?engineer"[^\n]*"parent_tool_use_id":null'
+    arm: both
+  - name: finished
+    type: tool_used
+    tool: Bash
+    input_match: 'tasks[/\\]finish\.py'
+    arm: both

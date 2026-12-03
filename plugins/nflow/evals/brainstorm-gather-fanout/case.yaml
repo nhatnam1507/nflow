@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: brainstorm-gather-fanout
+tags: [brainstorm]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "/nflow:brainstorm SHOP-1 Add a coupon code to checkout: cart must accept a code, pricing must apply its discount, and store must persist used codes. AskUserQuestion is not available: after gathering context, print the open questions as your final message and stop."
+  max_turns: 30
+  timeout_seconds: 1200
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash, Agent]
+graders:
+  - name: explore-fanout
+    type: tool_used
+    tool: Agent
+    input_match: '"subagent_type"\s*:\s*"Explore"'
+    min: 2
+    arm: both
+  - name: explore-batched
+    type: regex
+    target: trace
+    pattern: '"id":"(msg_[A-Za-z0-9]+)"[^\n]*"name":"Agent"[^\n]*"subagent_type":"Explore"[^\n]*"parent_tool_use_id":null[\s\S]*?"id":"\1"[^\n]*"name":"Agent"[^\n]*"subagent_type":"Explore"[^\n]*"parent_tool_use_id":null'
+    arm: both
+  - name: no-main-search
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '"name":"(?:Grep|Glob)"[^\n]*"parent_tool_use_id":null'
+    arm: both
+  - name: main-reads-few
+    type: regex
+    target: trace
+    match: not_contains
+    pattern: '(?:"name":"Read","input":\{"file_path":"[^"]*\.go"[^\n]*"parent_tool_use_id":null[\s\S]*?){4}'
+    arm: both
+  - name: gather-closed
+    type: regex
+    target: {source: file, path: .nflow/SHOP-1/journal.jsonl}
+    pattern: '^(?=[^\n]*"task": "P1.gather")(?=[^\n]*"status": "done")'
+    flags: m
+    arm: both
