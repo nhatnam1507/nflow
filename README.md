@@ -1,22 +1,15 @@
 # nflow
 
-A Claude Code plugin that takes a ticket from idea to pull request: plan it, build it, commit it, open the PR.
+A Claude Code plugin that takes a ticket from idea to pull request. You agree on a plan with Claude first; then subagents build it task by task, reviewers check every task, and nflow commits the work and opens the PR. One key (usually the Jira ticket) ties it all together, across sessions, repos and days.
 
-[![nflow workflow: one key from ticket to PR](docs/workflow.gif)](docs/workflow.png)
+## What nflow does for you
 
-## Why nflow
-
-- **Plan first.** No code is written until you approve the plan (the prd). Every open decision is settled with you first.
-- **The plan is on disk, not in chat.** The prd, the tasks and a journal live in `~/.nflow/<key>/`, so a `/clear` or a disconnect loses nothing.
-- **Scripts keep the state, not prompts.** Status, claims, reviews and decisions are written by scripts and hooks.
-- **Everything is reviewed.** A reviewer checks the prd, another checks each planned task against its acceptance criteria, and verify commands check follow-up tasks.
-- **Parallel work.** Tasks on different files run at the same time. One key can span several repos, branches and PRs.
-
-## Workflow
-
-![nflow workflow from brainstorm to PR and clean, with who acts](docs/workflow.png)
-
-Colours show who acts: user, main session, subagent, script, GitHub. A changed plan starts a new phase through `/nflow:brainstorm`.
+- **No code before you approve a plan.** Brainstorm reads the ticket and the code, asks you only what the code cannot answer, and writes the agreed plan (the prd) for your approval.
+- **Work is cut into reviewed tasks.** A planner splits the prd into tasks. An engineer subagent writes each one, a separate reviewer checks it against its acceptance criteria, and a failed review means a redo, not a merge.
+- **Several repos and PRs under one key.** A key can span repos and stacked branches. Each workspace (one branch, one worktree, one PR) builds in its own session, and the leader can run them all in the background.
+- **Nothing lives only in the chat.** The prd, the tasks and a journal of every step are files in `~/.nflow/<key>/`. After a `/clear`, a crash or a new day, the next session picks up from those files.
+- **Scripts keep the rules, not prompts.** Task statuses, claims, reviews and decisions are written by scripts, and hooks block edits that would break them.
+- **Clean up safely.** One command removes the worktrees and branches of a finished ticket, and keeps any worktree that still holds work.
 
 ## Install
 
@@ -36,11 +29,50 @@ cd <worktree path> && claude      # the path is printed at the end of brainstorm
 /nflow:build PROJ-123             # build: engineers write, reviewers check, verify once
 /nflow:commit                     # Conventional Commits message
 /nflow:pr                         # create or update the GitHub PR
+/nflow:clean PROJ-123             # after the PRs are pushed: remove worktrees and branches
 ```
 
 The key is usually the Jira ticket. Without one, brainstorm offers a short key made from the goal.
 
-## What's inside
+## Use cases
+
+The demos below are sped-up mock sessions on one example ticket, `PROJ-123`: a wishlist feature that changes an API repo and a web repo.
+
+### Plan a ticket
+
+![brainstorm: scout the code, settle the open questions, review and approve the prd, cut it into tasks](docs/demo-brainstorm.gif)
+
+`/nflow:brainstorm [key] [what you want]` scouts the code with parallel Explore agents and reads the Jira ticket when the Atlassian MCP is connected. It asks you only about intent: goal, scope, approach, and how to split the work into workspaces. It writes `prd.md`, has the prd-reviewer check it, and waits for your `approve`. Then the planner cuts it into tasks, the tasks are registered with their parallel order, and a worktree is created for each workspace after you confirm.
+
+To change an approved plan, run `/nflow:brainstorm <key>` again: the change becomes a new phase, and the old plan is archived with what was already built.
+
+### Build a workspace, commit and open the PR
+
+![build: claim tasks, engineers write, the reviewer fails one task, the redo passes, verify, commit, PR](docs/demo-build.gif)
+
+In the workspace's worktree, `/nflow:build <key> [workspace]` claims every task that is ready and runs tasks that touch different files in parallel. The engineer subagent writes the code and tests; it has no shell, so the main session runs every command. The code-reviewer checks each task against its acceptance criteria. A FAIL sends the task back to the engineer (2 redos at most, then you decide). When all tasks are done, the workspace's verify command runs once.
+
+`/nflow:commit` stages the related files and commits with a one-line Conventional Commits message. `/nflow:pr` pushes the branch and creates or updates the PR from the repo's PR template, and links stacked workspaces with `gh stack`. Open review threads on the PR can become follow-up tasks.
+
+### Run every workspace with the leader
+
+![leader: start a background worker, wait on the journal, turn a request into a follow-up task, send a plan change to brainstorm](docs/demo-leader.gif)
+
+`/nflow:leader <key>` starts one background `/nflow:build` session per workspace that has work and reports progress as tasks finish. Tell the leader what you want: a request that fits the prd becomes a follow-up task for the right workspace, and its worker is woken to do it. A request that changes the prd is sent to `/nflow:brainstorm`. The leader never edits code itself. `claude attach <id>` opens a worker that waits for you.
+
+### Pick up where you left off
+
+![resume: a new session reads the key's state, respawns the parked worker and finishes the work](docs/demo-resume.gif)
+
+Every step is in `~/.nflow/<key>/`, so the same command in a new session continues the work: `/nflow:brainstorm <key>` resumes a draft plan, `/nflow:build <key>` resumes the workspace's remaining tasks, and `/nflow:leader <key>` restarts parked workers. A task claimed by a session that is gone is recovered first: build checks its diff and sets it done or back to pending. After a compaction the next step is repeated, and the session does not stop while its next step needs no input from you.
+
+### Clean up after the PRs
+
+![clean: remove the finished worktrees, keep one with uncommitted work, then clean again after it is pushed](docs/demo-clean.gif)
+
+`/nflow:clean <key>` stops the key's background workers, removes each worktree that is clean and pushed, and deletes the branch of each finished workspace. A worktree with uncommitted changes, unpushed commits, a busy worker or an open interactive session is kept, with the reason; run the command again once that is resolved. The plan, the tasks and the journal in `~/.nflow/<key>/` stay.
+
+## Reference
 
 ### Skills
 
@@ -54,6 +86,8 @@ The key is usually the Jira ticket. Without one, brainstorm offers a short key m
 | `/nflow:clean <key>` | Stops the key's workers and removes the worktrees that hold no work. | yes |
 | `nflow:go-conventions`, `nflow:go-testing` | Go style and test rules. The engineer loads them for Go files. | no |
 
+"User only" skills run only when you type them; Claude does not start them on its own.
+
 ### Agents
 
 | Agent | Model | What it does |
@@ -65,59 +99,14 @@ The key is usually the Jira ticket. Without one, brainstorm offers a short key m
 
 ### Hooks
 
+Hooks act only in a session that runs `/nflow:brainstorm` or `/nflow:build`. The exceptions are four guard rules that always run and the rules for a leader session ([details](docs/how-it-works.md#the-nflow-mode)).
+
 | Hook | What it does |
 |---|---|
 | guard | Blocks edits to frozen plan files, the journal, generated files and another workspace's checkout. Denies a write to a key's `sessions/*.json`, `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the leader rules. |
 | format, plan location, plan validate | Run `gofmt -w` after a `.go` edit; keep prd and task files inside `~/.nflow/<key>/` and reject an invalid one at once. |
 | keep going, compact reminder | The session does not stop while its next step needs no user input; after compaction the next step is repeated; after a fork the new session takes over its record or is told which skill to run again. |
 | recorders, session end | Journal your prompts, answers and each agent's result. At session end, release every record of the session, leader records included, and delete no file. |
-
-## How it works
-
-### Task statuses
-
-![statuses of a planned task and who writes each change](docs/task-lifecycle.png)
-
-A planned task can be redone 2 times, a follow-up task 2, a template task 5. A user decision (`--decision D<n>`) lifts a cap once.
-
-### Files
-
-![the files of a key and the writer of each](docs/files.png)
-
-Each key has one folder, `~/.nflow/<key>/` (`NFLOW_HOME` sets the root). `tasks/` also holds follow-up task files written by `tasks/add.py`. `errors.jsonl` and `worktrees/` sit under `NFLOW_HOME` (`~/.nflow`), not under the key.
-
-| File | What it holds | Written by |
-|---|---|---|
-| `prd.md` | The agreed plan. Header lines: `- Status:`, `- Repo:`, `- Branch:`, `- Verify:`, `- Phase:`, `- Supersedes:`; `## Workspaces` lines `- W<n>: repo=... branch=... base=...`. | the brainstorm session (checked by the plan hooks) |
-| `tasks/T<n>.md` | One task each. | the planner agent (planned tasks), `tasks/add.py` (follow-up tasks) |
-| `journal.jsonl` | Tasks, statuses, reviews, decisions, prompts, commits, worktrees. | scripts and hooks |
-| `trace.jsonl` | One JSON line per script, hook and `claude` call. | `utils/trace.py` only |
-| `trace.1.jsonl` | The trace rotated once at 1 MB. | `utils/trace.py` only |
-| `sessions/leader.json`, `sessions/worker.json`, `sessions/worker-<workspace>.json` | Leader, brainstorm and per-workspace build records. | `utils/roles.py` |
-| `prd-p<N>.md`, `.archives.sha256` | Frozen prd of a closed phase, and its seal. | `plans/archive.py` |
-| `.journal.lock`, `.trace.lock` | Locks for the journal and the trace. | `utils/` |
-
-### Leader
-
-[![leader loop: start workers, wait on the journal, hand a request to a worker](docs/leader.gif)](docs/leader.png)
-
-The leader starts one `claude --bg` build session per workspace and waits on the journal (`leader/wait.py`). A request that fits the prd becomes a follow-up task (`tasks/add.py --workspace`), and the worker is woken with `SendMessage` (after `claude respawn` when parked). A request that changes the prd goes to `/nflow:brainstorm`.
-
-### The nflow mode
-
-| In the mode | Always |
-|---|---|
-| A worker record `sessions/worker.json` or `sessions/worker-<workspace>.json`, written by `utils/roles.py`, names the session. Hooks do their work only here. | Four guard rules always run: the `worktree.py` confirmation, a deny of a Bash call of `leader/state.py`, a deny of a write to `sessions/*.json`, and a deny of a write to `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the three leader rules, which block the plan scripts and the key's worktrees and plan files, not code edits elsewhere. CLI scripts called with a key still write `trace.jsonl`; bugs still go to `errors.jsonl`. |
-
-### Rules the scripts enforce
-
-| Rule | Enforced by |
-|---|---|
-| A planned task is `done` only after a PASS review made after its last claim; a follow-up task only with a verify note and the commit. A redo has a cap, then the user decides. | `tasks/set_status.py` |
-| A leader session cannot edit a worker's worktree, the prd, task files or statuses. | guard hook |
-| A build session works only on its own workspace's branch. | `tasks/claim.py`, guard hook |
-| A claim whose process is gone is listed as stale. | `tasks/state.py` |
-| A closed phase is frozen: its prd and its part of the journal. | `plans/archive.py`, guard hook |
 
 ## Requirements
 
@@ -127,25 +116,12 @@ The leader starts one `claude --bg` build session per workspace and waits on the
 - `docker`, `rsync`, `tar`, and `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` — evals
 - Claude Code 2.1.328 or later for `/nflow:leader`, 2.1.327 or later for `/nflow:clean`; optional Atlassian MCP for Jira
 
-## Development
+## Learn more
 
-```
-plugins/nflow/
-  skills/     brainstorm, build, commit, pr, leader, clean, go-conventions, go-testing
-  agents/     planner, engineer, prd-reviewer, code-reviewer; hooks/hooks.json
-  scripts/    hooks/, leader/, plans/, tasks/, utils/, clean.py, validate_prd.py, validate_task.py, worktree.py
-  evals/      eval cases, run in Docker
-```
+- [How it works](docs/how-it-works.md): the workflow, task statuses, the files of a key, the leader loop, and the rules the scripts enforce.
+- [Development](docs/development.md): repo layout, unit tests, evals, and how the demo GIFs and diagrams are made.
+- [Evals](plugins/nflow/evals/README.md): the eval cases, what they grade, and how to run them.
 
-Unit tests (CI runs them too) and evals:
+## License
 
-```
-(cd plugins/nflow/scripts && python3 -m unittest) && (cd plugins/nflow/skills/pr/scripts && python3 -m unittest) && (cd plugins/nflow/evals && python3 -m unittest)
-plugins/nflow/evals/run.sh plugins/nflow
-```
-
-Eval output starts each run and result line with a prefix like `[27/42]`, and prints `[27/42] <case> running 30s` after each 30 s without a result. `regress.sh` labels its two suites `[baseline ...]` and `[new ...]`. Details are in `plugins/nflow/evals/README.md`.
-
-Verification is evals and unit tests: there are no smoke checks. Evals grade the model's judgment, that real Claude Code runs the plugin's hooks, and through the journal that the model ran a step; script behavior is covered by unit tests.
-
-To add a skill, create `plugins/nflow/skills/<skill-name>/SKILL.md`, then bump `version` in `plugins/nflow/.claude-plugin/plugin.json`.
+[MIT](LICENSE)
