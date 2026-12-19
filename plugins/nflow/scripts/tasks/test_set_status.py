@@ -1,7 +1,6 @@
 """Tests for tasks/set_status.py. Run from plugins/nflow/scripts: python3 -m unittest"""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import fcntl
 import json
 import os
 import subprocess
@@ -13,7 +12,7 @@ import journal_fixtures as jf
 import test_validate_prd as tvp
 from test_old_layout import make_old_layout
 from tasks import set_status as ss
-from utils import journal, paths
+from utils import journal, locks, paths
 from utils.errors import NflowError
 
 KEY = tvp.KEY
@@ -294,7 +293,8 @@ class TemplateGateTests(Base):
 
         def base_hold(state, ws):
             with open(self.dir / ".journal.lock", "w") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises BlockingIOError when held
+                with locks.exclusive(lock, blocking=False):  # raises BlockingIOError when held
+                    pass
             calls.append(ws["name"])
             return "held"
 

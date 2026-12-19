@@ -1,12 +1,11 @@
 """Append to and replay <NFLOW_HOME>/<key>/journal.jsonl, the one journal of a key: task graph, status, decisions, prompts and commits of every phase."""
-import fcntl
 import json
 import os
 import re
 from contextlib import contextmanager
 from datetime import datetime
 
-from utils import identity, paths, workspaces
+from utils import identity, locks, paths, workspaces
 from utils.errors import NflowError
 
 STAGES = ("design", "plan", "build", "review", "ship")
@@ -240,8 +239,8 @@ def locked(key):
     d = paths.key_dir(key)
     d.mkdir(parents=True, exist_ok=True)
     with open(d / ".journal.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield d
+        with locks.exclusive(lock):
+            yield d
 
 
 def _live_phase(events):

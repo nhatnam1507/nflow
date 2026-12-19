@@ -34,7 +34,7 @@ EXPECTED_SCRIPTS = {
     "tasks": ["add.py", "claim.py", "decide.py", "finish.py", "gate.py", "record_commit.py",
               "register.py", "set_status.py", "show.py", "state.py", "uncovered.py"],
     "utils": ["claude_cli.py", "cli.py", "entry.py", "errors.py", "fleet.py", "frontmatter.py", "git.py",
-              "identity.py", "journal.py", "keys.py", "paths.py", "roles.py", "seal.py", "trace.py",
+              "identity.py", "journal.py", "keys.py", "locks.py", "paths.py", "roles.py", "seal.py", "trace.py",
               "workspaces.py"],
 }
 TOP_LEVEL_SCRIPTS = ("clean.py", "validate_prd.py", "validate_task.py", "worktree.py")

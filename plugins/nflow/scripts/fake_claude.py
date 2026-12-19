@@ -31,7 +31,6 @@ from utils import entry
 from utils.errors import NflowError
 
 FAKE_SOURCE = r'''
-import fcntl
 import json
 import os
 import sys
@@ -46,8 +45,18 @@ def path(name):
 
 
 # One call at a time: parallel `--bg` calls count calls.log and rewrite agents.json.
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
+
 lock = open(path(".lock"), "a")
-fcntl.flock(lock, fcntl.LOCK_EX)
+if fcntl is not None:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+else:
+    lock.seek(0)
+    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
 
 
 def load():
