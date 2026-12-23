@@ -52,12 +52,12 @@ def report_status(message):
 def changes_check(key, task_id, cwd):
     try:
         d = paths.key_dir(key)
-        lines = (d / "tasks" / f"{task_id}.md").read_text().splitlines()
+        lines = (d / "tasks" / f"{task_id}.md").read_text(encoding="utf-8").splitlines()
         head = "\n".join(lines[:frontmatter.header_end(lines)])
         repo = re.search(r"^- Repo: (\S+)\s*$", head, re.M)
         if not repo:
             return None
-        prd_repos = validate_task.read_prd_repos((d / "prd.md").read_text().splitlines())
+        prd_repos = validate_task.read_prd_repos((d / "prd.md").read_text(encoding="utf-8").splitlines())
         repos = {repo.group(1): prd_repos[repo.group(1)]}
         _, rows = validate_task.table_rows(validate_task.split_sections(lines).get("Changes", []))
         if not rows:
@@ -86,7 +86,7 @@ def changes_check(key, task_id, cwd):
 def read_transcript_message(path):
     """(last SubagentHandback message, last text block) of the transcript's assistant entries."""
     handback = text = ""
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             try:
                 entry = json.loads(line)

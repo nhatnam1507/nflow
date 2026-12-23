@@ -29,7 +29,6 @@ session leads the key and nothing changes; error[clean_incomplete], one line per
 is busy or interactive, a worktree holds work or a command failed; the JSON lines are still printed;
 error[claude_failed], error[no_tasks]). Exit 2: usage. Exit 3: bug (error[internal]).
 """
-import json
 from pathlib import Path
 
 from utils import claude_cli, entry, fleet, git, identity, journal, paths, roles, workspaces
@@ -216,7 +215,7 @@ def run(key, dry_run=False):
         if not incomplete:
             roles.drop_all(key)
     if stuck:
-        raise NflowError("clean_incomplete", "\n".join(incomplete), result="\n".join(json.dumps(l) for l in lines))
+        raise NflowError("clean_incomplete", "\n".join(incomplete), result="\n".join(entry.json_line(l) for l in lines))
     return lines
 
 
@@ -226,7 +225,7 @@ def cli_main(argv):
     if len(args) != 1 or not flags <= {"--dry-run"}:
         raise NflowError("usage", __doc__)
     lines = run(args[0], "--dry-run" in flags)
-    out = "\n".join(json.dumps(line) for line in lines)
+    out = "\n".join(entry.json_line(line) for line in lines)
     incomplete = problems(lines)
     if incomplete:
         raise NflowError("clean_incomplete", "\n".join(incomplete), result=out)

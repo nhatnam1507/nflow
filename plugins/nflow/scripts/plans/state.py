@@ -66,7 +66,7 @@ def next_step(key):
 
 def _prd_approved(key):
     prd = paths.key_dir(key) / "prd.md"
-    return prd.is_file() and frontmatter.is_approved(prd.read_text())
+    return prd.is_file() and frontmatter.is_approved(prd.read_text(encoding="utf-8"))
 
 
 def _write_templates(key):

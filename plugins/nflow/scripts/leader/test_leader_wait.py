@@ -1,7 +1,6 @@
 """Tests for leader/wait.py. Run from scripts/: python3 -m unittest leader.test_leader_wait"""
 import json
 import os
-import shutil
 import time
 import unittest
 import unittest.mock
@@ -16,15 +15,6 @@ SCRIPT = "leader/wait.py"
 W3 = {"name": "W3", "repo": "a", "branch": "feat/KEY-1-ui", "base": "main"}
 STARTUP_SECONDS = 0.7  # wait.py has no start signal; a process this old has taken its first snapshot
 SHA = "a" * 40
-
-FAKE_GIT = """#!/usr/bin/env python3
-import os, sys
-here = os.path.dirname(os.path.abspath(__file__))
-if os.path.exists(os.path.join(here, "on")):
-    with open(os.path.join(here, "git.log"), "a") as f:
-        f.write(" ".join(sys.argv[1:]) + "\\n")
-os.execv({real!r}, [{real!r}, *sys.argv[1:]])
-"""
 
 
 class SnapshotTests(LeaderBase):
@@ -223,18 +213,14 @@ class WaitTests(LeaderBase):
         self.assertEqual(wait.startable(view), ["a", "c", "d", "e"])
 
     def test_no_claude_or_git_while_waiting(self):
-        bindir = self.tmp / "bin"
-        bindir.mkdir()
-        fake_git = bindir / "git"
-        fake_git.write_text(FAKE_GIT.format(real=shutil.which("git")))
-        fake_git.chmod(0o755)
-        (bindir / "on").write_text("")  # log only from here on: the setup above ran the real git
-        proc = self.start("--timeout", "3", env={"PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"})
+        # every git command of wait.py creates this file, inside a repo or not
+        git_trace = self.tmp / "git-trace.json"
+        proc = self.start("--timeout", "3", env={"GIT_TRACE2_EVENT": str(git_trace)})
         self.assertEqual(self.calls(), [])
-        self.assertFalse((bindir / "git.log").exists())
+        self.assertFalse(git_trace.exists())
         self.finish(proc)
         self.assertEqual(self.calls(), ["agents --json --all"])
-        self.assertTrue(any("status" in line for line in (bindir / "git.log").read_text().splitlines()))
+        self.assertIn("status", git_trace.read_text(encoding="utf-8"))
 
     def test_odd_rows_and_claude_failure(self):
         self.worker(W1, id="b1")
@@ -249,7 +235,7 @@ class WaitTests(LeaderBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(time.monotonic() - began, 5)
         self.assertEqual([w["name"] for w in json.loads(r.stdout)["workspaces"]], ["W1", "W2"])
-        (self.fake_dir / "agents_fail").write_text("")
+        (self.fake_dir / "agents_fail").write_text("", encoding="utf-8")
         r = self.run_script(SCRIPT, KEY, "--timeout", "0.3")
         self.assertEqual(r.returncode, 0, r.stderr)
         states = {w["name"]: w["state"] for w in json.loads(r.stdout)["workspaces"]}
@@ -267,7 +253,7 @@ class WaitTests(LeaderBase):
         doc = wait.__doc__
         for text in ("utils/roles.py", "NFLOW_POLL_SECONDS (default 5", "default 600", "10-minute", "changed", "startable"):
             self.assertIn(text, doc)
-        with open(wait.__file__) as f:
+        with open(wait.__file__, encoding="utf-8") as f:
             source = f.read()
         self.assertIn("NFLOW_POLL_SECONDS", source)
         self.assertNotIn("utils/" + "leader.py", source)

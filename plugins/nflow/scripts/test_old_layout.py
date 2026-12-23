@@ -17,17 +17,17 @@ def make_old_layout(key_dir, kind="plan"):
     key_dir = Path(key_dir)
     key_dir.mkdir(parents=True, exist_ok=True)
     if kind == "plan":
-        (key_dir / "plan.md").write_text("# plan\n")
+        (key_dir / "plan.md").write_text("# plan\n", encoding="utf-8")
     elif kind == "tasks":
-        (key_dir / "tasks.md").write_text("# tasks\n")
+        (key_dir / "tasks.md").write_text("# tasks\n", encoding="utf-8")
     elif kind == "dir":
         (key_dir / "slices").mkdir()
     elif kind == "prd":
-        (key_dir / "prd-v1.md").write_text("# prd\n")
+        (key_dir / "prd-v1.md").write_text("# prd\n", encoding="utf-8")
     elif kind == "journal":
-        (key_dir / "journal-v1.jsonl").write_text("")
+        (key_dir / "journal-v1.jsonl").write_text("", encoding="utf-8")
     elif kind == "event":
-        (key_dir / "journal.jsonl").write_text(json.dumps({"event": "x"}) + "\n")
+        (key_dir / "journal.jsonl").write_text(json.dumps({"event": "x"}) + "\n", encoding="utf-8")
     else:
         raise ValueError(f"unknown kind {kind!r}")
 
@@ -45,7 +45,7 @@ class PathsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             for name in ("prd-p2.md", "prd-p1.md", "prd.md", "prd-v1.md", "journal.jsonl"):
-                (d / name).write_text("")
+                (d / name).write_text("", encoding="utf-8")
             (d / "prd-p3.md").mkdir()
             self.assertEqual(["prd-p1.md", "prd-p2.md"], paths.archive_names(d))
 
@@ -63,9 +63,9 @@ class OldLayoutTests(unittest.TestCase):
         self.assertIsNone(paths.old_layout(empty))
         new = self.root / "new"
         (new / "tasks").mkdir(parents=True)
-        (new / "prd.md").write_text("# prd\n")
-        (new / "prd-p1.md").write_text("# prd\n")
-        (new / "journal.jsonl").write_text(json.dumps({"phase": 1, "event": "x"}) + "\n")
+        (new / "prd.md").write_text("# prd\n", encoding="utf-8")
+        (new / "prd-p1.md").write_text("# prd\n", encoding="utf-8")
+        (new / "journal.jsonl").write_text(json.dumps({"phase": 1, "event": "x"}) + "\n", encoding="utf-8")
         self.assertIsNone(paths.old_layout(new))
 
     def test_each_trigger_is_old(self):
@@ -83,9 +83,9 @@ class OldLayoutTests(unittest.TestCase):
     def test_partial_or_non_object_journal_lines_are_ignored(self):
         d = self.root / "partial"
         d.mkdir()
-        (d / "journal.jsonl").write_text(json.dumps({"phase": 1}) + '\n{"event": "x"')
+        (d / "journal.jsonl").write_text(json.dumps({"phase": 1}) + '\n{"event": "x"', encoding="utf-8")
         self.assertIsNone(paths.old_layout(d))
-        (d / "journal.jsonl").write_text('[1, 2]\n"text"\n')
+        (d / "journal.jsonl").write_text('[1, 2]\n"text"\n', encoding="utf-8")
         self.assertIsNone(paths.old_layout(d))
 
     def test_make_old_layout_kinds(self):
@@ -117,7 +117,7 @@ class SealJournalTests(unittest.TestCase):
         self.journal.write_bytes(b"line one\nline two\n")
 
     def seal_lines(self):
-        return (self.d / seal.SEAL).read_text().splitlines()
+        return (self.d / seal.SEAL).read_text(encoding="utf-8").splitlines()
 
     def test_seal_journal_idempotent_and_conflict(self):
         seal.seal_journal(self.d, 9)
@@ -158,18 +158,18 @@ class SealJournalTests(unittest.TestCase):
     def test_check_seal_without_seal_file(self):
         self.assertEqual([], seal.check_seal(self.d, []))
         archive = self.d / "prd-p1.md"
-        archive.write_text("# prd\n")
+        archive.write_text("# prd\n", encoding="utf-8")
         errs = seal.check_seal(self.d, [archive])
         self.assertEqual(1, len(errs))
         self.assertTrue(errs[0].startswith("missing .archives.sha256"))
 
     def test_check_seal_mixes_files_and_prefixes(self):
         archive = self.d / "prd-p1.md"
-        archive.write_text("# prd\n")
+        archive.write_text("# prd\n", encoding="utf-8")
         seal.seal(self.d, ["prd-p1.md"])
         seal.seal_journal(self.d, 9)
         self.assertEqual([], seal.check_seal(self.d, [archive]))
-        archive.write_text("# changed\n")
+        archive.write_text("# changed\n", encoding="utf-8")
         self.assertEqual(["prd-p1.md changed since it was sealed"], seal.check_seal(self.d, [archive]))
 
 

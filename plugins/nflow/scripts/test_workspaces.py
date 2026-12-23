@@ -135,8 +135,15 @@ class ParseReposTests(unittest.TestCase):
         got = workspaces.parse_repos(["- Repo: api /a", "- Repo: api /b"])
         self.assertEqual(({"api": "/a"}, ["duplicate repo name 'api'"]), got)
 
+    def test_posix_drive_and_spaced_paths(self):
+        for path in ("/src/api", "C:/src/api", r"C:\src\api", "/src/my api", "C:/Users/A B/api"):
+            for tail in ("", "  "):
+                with self.subTest(path=path, tail=tail):
+                    got = workspaces.parse_repos([f"- Repo: api {path}{tail}"])
+                    self.assertEqual(({"api": path}, []), got)
+
     def test_malformed_line(self):
-        for line in ("- Repo: api relative/path", "- Repo:api /a", "- Repo: api"):
+        for line in ("- Repo: api relative/path", "- Repo: api C:relative", "- Repo:api /a", "- Repo: api"):
             with self.subTest(line=line):
                 want = f"malformed '- Repo:' line '{line}' (use '- Repo: <name> <absolute path>')"
                 self.assertEqual(({}, [want]), workspaces.parse_repos([line]))
@@ -151,7 +158,7 @@ class ParseReposTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"NFLOW_HOME": home}):
             self.assertEqual({}, workspaces.prd_repos("K-1"))
             (Path(home) / "K-1").mkdir()
-            (Path(home) / "K-1" / "prd.md").write_text("\n".join(lines))
+            (Path(home) / "K-1" / "prd.md").write_text("\n".join(lines), encoding="utf-8")
             self.assertEqual({"api": "/src/api"}, workspaces.prd_repos("K-1"))
             self.assertEqual(
                 workspaces.parse_repos(lines[:frontmatter.header_end(lines)])[0], workspaces.prd_repos("K-1"))
@@ -166,7 +173,7 @@ class ParseReposTests(unittest.TestCase):
         for name in ("utils/workspaces.py", "validate_prd.py", "validate_task.py"):
             with self.subTest(name=name):
                 want = 1 if name == "utils/workspaces.py" else 0
-                self.assertEqual(want, (here / name).read_text().count(needle))
+                self.assertEqual(want, (here / name).read_text(encoding="utf-8").count(needle))
 
 
 class FrontmatterTests(unittest.TestCase):
@@ -201,7 +208,7 @@ class FrontmatterTests(unittest.TestCase):
         needle = "sli" + "ce"
         for name in ("frontmatter.py", "workspaces.py"):
             with self.subTest(name=name):
-                source = (Path(__file__).parent / "utils" / name).read_text()
+                source = (Path(__file__).parent / "utils" / name).read_text(encoding="utf-8")
                 self.assertNotIn(needle, source.lower())
 
 

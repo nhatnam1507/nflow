@@ -1,10 +1,10 @@
 """Tests for tasks/set_status.py. Run from plugins/nflow/scripts: python3 -m unittest"""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import fcntl
 import json
 import os
 import subprocess
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +13,7 @@ import journal_fixtures as jf
 import test_validate_prd as tvp
 from test_old_layout import make_old_layout
 from tasks import set_status as ss
-from utils import journal, paths
+from utils import filelock, journal, paths
 from utils.errors import NflowError
 
 KEY = tvp.KEY
@@ -29,14 +29,14 @@ class Base(tvp.Base):
         return self.dir / "journal.jsonl"
 
     def line_count(self):
-        return len(self.journal_path.read_text().splitlines())
+        return len(self.journal_path.read_text(encoding="utf-8").splitlines())
 
     def events(self):
         return journal.read_events(self.journal_path)
 
     def run_script(self, *args):
         return subprocess.run([sys.executable, str(SCRIPT), *args], env={**os.environ}, capture_output=True,
-                              text=True)
+                              text=True, encoding="utf-8")
 
     def templates(self, phase=1):
         for t in journal.template_tasks(phase):
@@ -147,15 +147,19 @@ class FollowupTests(Base):
         self.git("init", "-q")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
         self.sha = self.git("rev-parse", "HEAD").strip()
-        cwd = os.getcwd()
+        self.cwd = os.getcwd()
         os.chdir(self.repo)
-        self.addCleanup(os.chdir, cwd)
         jf.task(KEY, "T1")
         jf.status(KEY, "T1", "done")
         jf.task(KEY, "T2", kind="followup", fixes=["T1"])
 
+    def tearDown(self):
+        os.chdir(self.cwd)  # Windows cannot remove the directory a process is in
+        super().tearDown()
+
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True, check=True).stdout
+        return subprocess.run(["git", *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+                              check=True).stdout
 
     def test_done_with_evidence_no_review(self):
         ss.set_status(KEY, "T2", "done", note="fixed", evidence=self.sha[:8])
@@ -233,22 +237,22 @@ class TemplateGateTests(Base):
     def test_decompose(self):
         self.done(*FIRST_FIVE)
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "notes.md").write_text("x")
+        (self.dir / "tasks" / "notes.md").write_text("x", encoding="utf-8")
         self.refused("no new T<n>.md", "P1.decompose", "done")
-        (self.dir / "tasks" / "T1.md").write_text("x")
+        (self.dir / "tasks" / "T1.md").write_text("x", encoding="utf-8")
         self.gate("decompose")
 
     def test_decompose_accepts_a_registered_planned_task(self):
         self.done(*FIRST_FIVE)
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T1.md").write_text("x")
+        (self.dir / "tasks" / "T1.md").write_text("x", encoding="utf-8")
         jf.task(KEY, "T1")
         self.gate("decompose")
 
     def test_decompose_ignores_registered_files(self):
         self.done(*FIRST_FIVE)
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T1.md").write_text("x")
+        (self.dir / "tasks" / "T1.md").write_text("x", encoding="utf-8")
         jf.task(KEY, "T1", kind="followup")
         self.refused("no new T<n>.md", "P1.decompose", "done")
 
@@ -277,7 +281,7 @@ class TemplateGateTests(Base):
         base.mkdir()
         jf.git(base, "init")
         if dirty:
-            (base / "wip.txt").write_text("x")
+            (base / "wip.txt").write_text("x", encoding="utf-8")
         jf.add(KEY, "worktree", workspace="W1", path=str(base), action="created", stage="plan", phase=1)
 
     def test_worktrees_done_with_held_workspace(self):
@@ -293,8 +297,15 @@ class TemplateGateTests(Base):
         calls = []
 
         def base_hold(state, ws):
-            with open(self.dir / ".journal.lock", "w") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # raises BlockingIOError when held
+            free = threading.Event()
+
+            def take():
+                with filelock.exclusive(self.dir / ".journal.lock"):
+                    free.set()
+
+            # A thread, because the lock only waits: a held lock shows as a timeout.
+            threading.Thread(target=take, daemon=True).start()
+            self.assertTrue(free.wait(5), "the journal lock is held")
             calls.append(ws["name"])
             return "held"
 
@@ -534,7 +545,7 @@ class ErrorTests(Base):
                       "Exit 3: bug (error[internal]).", ss.__doc__)
 
     def test_source_has_no_sys_exit(self):
-        source = SCRIPT.read_text()
+        source = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.cli(cli_main)", source)
 

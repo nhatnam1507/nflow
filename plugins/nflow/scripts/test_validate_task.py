@@ -63,14 +63,14 @@ class Base(unittest.TestCase):
         os.environ["NFLOW_HOME"] = str(Path(self._tmp.name) / "home")
         self.root = Path(self._tmp.name) / "repo"
         (self.root / "src").mkdir(parents=True)
-        (self.root / "src" / "a.go").write_text("package a\n")
+        (self.root / "src" / "a.go").write_text("package a\n", encoding="utf-8")
         self.root2 = Path(self._tmp.name) / "repo2"
         (self.root2 / "src").mkdir(parents=True)
-        (self.root2 / "src" / "b.go").write_text("package b\n")
+        (self.root2 / "src" / "b.go").write_text("package b\n", encoding="utf-8")
         self.dir = Path(paths.home()) / KEY
         (self.dir / "tasks").mkdir(parents=True)
         self.prd = self.dir / "prd.md"
-        self.prd.write_text(PRD.replace("@ROOT@", str(self.root)).replace("@ROOT2@", str(self.root2)))
+        self.prd.write_text(PRD.replace("@ROOT@", str(self.root)).replace("@ROOT2@", str(self.root2)), encoding="utf-8")
 
     def tearDown(self):
         if self._nflow_home is None:
@@ -81,7 +81,7 @@ class Base(unittest.TestCase):
 
     def write(self, text, name="T1.md"):
         path = self.dir / "tasks" / name
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return path
 
     def errs(self, text, name="T1.md"):
@@ -160,7 +160,8 @@ class WorkspaceTests(Base):
     W1 = "- W1: repo=repo branch=feat/KEY-1-db base=main"
 
     def declare(self, *lines):
-        self.prd.write_text(self.prd.read_text() + "\n## Workspaces\n" + "\n".join(lines) + "\n")
+        self.prd.write_text(self.prd.read_text(encoding="utf-8") + "\n## Workspaces\n" + "\n".join(lines) + "\n",
+                            encoding="utf-8")
 
     def with_ws(self, line="- Workspace: W1"):
         return TASK.replace("- Repo: repo\n", f"- Repo: repo\n{line}\n")
@@ -311,7 +312,7 @@ class TestPlan(Base):
 
 class Cli(Base):
     def run_cli(self, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
 
     def test_valid_task_exits_zero(self):
         path = self.write(TASK)
@@ -349,7 +350,7 @@ class Source(unittest.TestCase):
     def test_docstring_and_entry_point(self):
         self.assertIn("error[invalid_task]", vt.__doc__)
         self.assertNotIn("printed to stdout", vt.__doc__)
-        src = SCRIPT.read_text()
+        src = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", src)
         self.assertIn("entry.cli(cli_main)", src)
 

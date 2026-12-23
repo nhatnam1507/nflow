@@ -83,12 +83,12 @@ class CompareTest(unittest.TestCase):
             for name, data in [("base", BASE), ("ship", new_result()),
                                ("hold", new_result(trigger=case("trigger-commit", 0.67)))]:
                 paths[name] = Path(tmp) / f"{name}.json"
-                paths[name].write_text(json.dumps(data))
+                paths[name].write_text(json.dumps(data), encoding="utf-8")
 
             for new, code, verdict in [("ship", 0, "VERDICT: SHIP"), ("hold", 1, "VERDICT: HOLD (")]:
                 with self.subTest(new):
                     proc = subprocess.run([sys.executable, str(SCRIPT), str(paths["base"]), str(paths[new])],
-                                          capture_output=True, text=True)
+                                          capture_output=True, text=True, encoding="utf-8")
                     self.assertEqual(proc.returncode, code, proc.stderr)
                     self.assertTrue(proc.stdout.splitlines()[-1].startswith(verdict), proc.stdout)
 

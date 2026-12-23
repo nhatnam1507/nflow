@@ -117,6 +117,7 @@ class GraphTests(Base):
         with mock.patch.dict(os.environ, {"CLAUDE_PID": str(os.getpid())}):
             self.assertEqual(ids(journal.own(state, "s3")), ["T2", "T3"])
 
+    @mock.patch.object(identity, "_WINDOWS", False)
     def test_stale_ignores_permission_error(self):
         jf.task(KEY, "T1")
         jf.status(KEY, "T1", "in_progress", by=claim_by("s", 12345))
@@ -154,6 +155,13 @@ class GraphTests(Base):
             self.assertEqual(ids(journal.own(state, "s3")), ["T2", "T3", "T4"])
         self.assertEqual(ids(journal.own(state, "s5")), ["T5"])  # no CLAUDE_PID: only the session counts
         self.assertEqual(ids(journal.own(state, "")), [])
+
+    def test_own_claim_with_drifted_ps_text(self):
+        state = self.claimed(claim_by("s1", os.getpid(), "Wed Dec 23 14:32:34 2026"))
+        me = jf.me("s2", os.getpid(), "ticks:boot-a:500")
+        with mock.patch.object(identity, "me", return_value=me), \
+                mock.patch.object(identity, "_wall_clock", return_value=1798036357):  # 14:32:37
+            self.assertEqual([t["id"] for t in journal.own(state, "s2")], ["T1"])
 
     def test_workspace_finished(self):
         self.assertFalse(journal.workspace_finished(self.replay(), "W1"))

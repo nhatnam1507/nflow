@@ -36,7 +36,7 @@ def _journal_without_phase(path):
     none on any line and every 2.0.0 writer stamps one, so the first object decides; the hooks call this
     on every tool call, so the rest of the file is not read."""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 try:
                     event = json.loads(line)

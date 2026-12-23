@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-README = (REPO / "README.md").read_text()
-HOW_IT_WORKS = (REPO / "docs" / "how-it-works.md").read_text()
-DEVELOPMENT = (REPO / "docs" / "development.md").read_text()
-CLAUDE_MD = (REPO / "CLAUDE.md").read_text()
+README = (REPO / "README.md").read_text(encoding="utf-8")
+HOW_IT_WORKS = (REPO / "docs" / "how-it-works.md").read_text(encoding="utf-8")
+DEVELOPMENT = (REPO / "docs" / "development.md").read_text(encoding="utf-8")
+CLAUDE_MD = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
 
 FOUR_RULES = (
     "`worktree.py`",

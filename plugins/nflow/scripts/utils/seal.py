@@ -16,7 +16,7 @@ def read_seal(d):
     seal_file = d / SEAL
     sealed = {}
     if seal_file.is_file():
-        for line in seal_file.read_text().splitlines():
+        for line in seal_file.read_text(encoding="utf-8").splitlines():
             digest, _, name = line.partition("  ")
             if name:
                 sealed[name] = digest
@@ -40,8 +40,8 @@ def seal(d, names):
 
 def _append(seal_file, lines):
     """Append seal lines, starting on a new line."""
-    needs_newline = seal_file.is_file() and not seal_file.read_text().endswith("\n")
-    with seal_file.open("a") as f:
+    needs_newline = seal_file.is_file() and not seal_file.read_text(encoding="utf-8").endswith("\n")
+    with seal_file.open("a", encoding="utf-8") as f:
         f.write(("\n" if needs_newline else "") + "".join(lines))
 
 

@@ -67,7 +67,7 @@ def _prd_path(d, task):
     prd = d / "prd.md"
     if not prd.is_file():
         raise NflowError("prd_missing", f"prd not found: {prd}")
-    phase, error = frontmatter.read_phase(prd.read_text())
+    phase, error = frontmatter.read_phase(prd.read_text(encoding="utf-8"))
     if error:
         raise NflowError("invalid_prd", f"{task['id']}: prd.md {error}")
     phase = phase or 1
@@ -114,7 +114,7 @@ def _template_gate(d, state, task, note, overridden, held):
         if errors:
             raise NflowError("invalid_prd", f"{task['id']}: the prd is invalid:\n- " + "\n- ".join(errors))
     elif name == "approve":
-        if not frontmatter.is_approved(_prd_path(d, task).read_text()):
+        if not frontmatter.is_approved(_prd_path(d, task).read_text(encoding="utf-8")):
             raise NflowError("not_approved", f"{task['id']}: the prd header needs '- Status: approved'")
     elif name == "decompose":
         if not (_new_task_files(d, state) or journal.has_planned(state)):

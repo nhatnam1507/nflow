@@ -221,11 +221,11 @@ def validate(prd_path, task_path):
         return [f"prd not found: {prd_path}"]
     if not task_path.is_file():
         return [f"task not found: {task_path}"]
-    lines = task_path.read_text().splitlines()
+    lines = task_path.read_text(encoding="utf-8").splitlines()
     head = "\n".join(lines[:frontmatter.header_end(lines)])
     secs = split_sections(lines)
     ac_ids, ac_errs = read_acs(secs)
-    prd_lines = prd_path.read_text().splitlines()
+    prd_lines = prd_path.read_text(encoding="utf-8").splitlines()
     declared, _ = workspaces.read(prd_lines)
     errs, repos = check_header(task_path, lines, head, read_prd_repos(prd_lines),
                                declared, workspaces.read_branch(prd_lines))

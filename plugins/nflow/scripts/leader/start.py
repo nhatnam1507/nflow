@@ -34,7 +34,6 @@ are still printed). Exit 2: usage. Exit 3: bug (error[internal]).
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -55,7 +54,7 @@ def error_line(name, e):
 
 
 def wake_message(key, name, to):
-    text = (f"nflow {key}: {name} has work. Run: python3 {STATE_SCRIPT} - {key} {name} "
+    text = (f'nflow {key}: {name} has work. Run: python3 "{STATE_SCRIPT.as_posix()}" - {key} {name} '
             "and continue with its next step.")
     return {"to": to, "text": text}
 
@@ -108,7 +107,7 @@ def wake(key, ws, state, respawn):
 
 
 def done_hint(key, name):
-    return (f"no runnable task. A request that does not conflict with the prd: python3 {ADD_SCRIPT} {key} "
+    return (f'no runnable task. A request that does not conflict with the prd: python3 "{ADD_SCRIPT.as_posix()}" {key} '
             f"--workspace {name} --title <t> --why <request>, then run start.py again. "
             f"One that does: the user runs /nflow:brainstorm {key}.")
 
@@ -163,7 +162,7 @@ def cli_main(argv):
     journal_ws = {w["name"]: w for w in journal.workspace_list(state)}
     with ThreadPoolExecutor() as pool:  # each claude call is a CLI start; map keeps workspace order
         lines = list(pool.map(lambda name: line_of(key, by_name[name], state, journal_ws, worktree_lines), targets))
-    out = "\n".join(json.dumps(line) for line in lines)
+    out = "\n".join(entry.json_line(line) for line in lines)
     failed = [line for line in lines if line["action"] == "error"]
     if failed:
         raise NflowError("launch_failed", "\n".join(f"{line['workspace']}: {line['reason']}" for line in failed),

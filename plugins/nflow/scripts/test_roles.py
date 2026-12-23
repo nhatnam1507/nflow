@@ -14,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 import journal_fixtures as jf
-from utils import errors, identity, journal, paths, roles, workspaces
+from test_filelock import fail_then
+from utils import errors, filelock, identity, journal, paths, roles, workspaces
 from utils.errors import NflowError
 
 KEY = "KEY-1"
@@ -70,11 +71,12 @@ class FilesTests(Base):
     def test_foreign_files_are_ignored_and_kept(self):
         marker = paths.key_dir(KEY) / "sessions" / "abc.json"
         marker.parent.mkdir(parents=True)
-        marker.write_text(json.dumps({"v": 1, "skill": "build", "cwd": "/w", "started": "2026-11-18T10:00:00+09:00"}))
+        marker.write_text(json.dumps({"v": 1, "skill": "build", "cwd": "/w", "started": "2026-11-18T10:00:00+09:00"}),
+                          encoding="utf-8")
         old_leader = paths.key_dir(KEY) / "leader.json"
         old_text = json.dumps({"v": 1, "session": "abc", "pid": None, "cwd": "/w",
                                "started": "2026-11-18T10:00:00+09:00", "stopped": []})
-        old_leader.write_text(old_text)
+        old_leader.write_text(old_text, encoding="utf-8")
         self.assertEqual([], roles.list(KEY))
         self.assertEqual([], roles.scan())
         self.assertIsNone(roles.mode("abc"))
@@ -82,15 +84,15 @@ class FilesTests(Base):
         self.assertIsNone(roles.load(KEY, "leader"))
         roles.take(KEY, "leader", "leader", None, jf.me("abc"), "/w")
         self.assertTrue(marker.is_file())
-        self.assertEqual(old_text, old_leader.read_text())
+        self.assertEqual(old_text, old_leader.read_text(encoding="utf-8"))
         self.assertEqual(2, roles.drop_all(KEY))  # the marker and the new sessions/leader.json
         self.assertFalse(marker.exists())
-        self.assertEqual(old_text, old_leader.read_text())
+        self.assertEqual(old_text, old_leader.read_text(encoding="utf-8"))
 
     def test_drop_all_removes_the_marker(self):
         marker = paths.key_dir(KEY) / "sessions" / "abc.json"
         marker.parent.mkdir(parents=True)
-        marker.write_text("junk")
+        marker.write_text("junk", encoding="utf-8")
         self.assertEqual(1, roles.drop_all(KEY))
         self.assertFalse(marker.exists())
 
@@ -111,14 +113,14 @@ class LoadTests(Base):
         }
         for label, change in bad.items():
             with self.subTest(label):
-                p.write_text(json.dumps({**good, **change}))
+                p.write_text(json.dumps({**good, **change}), encoding="utf-8")
                 self.assertIsNone(roles.load(KEY, "worker", "W1"))
                 self.assertTrue(p.is_file())
         for label, text in {"not json": "{", "list": "[]"}.items():
             with self.subTest(label):
-                p.write_text(text)
+                p.write_text(text, encoding="utf-8")
                 self.assertIsNone(roles.load(KEY, "worker", "W1"))
-                self.assertEqual(text, p.read_text())
+                self.assertEqual(text, p.read_text(encoding="utf-8"))
 
     def test_missing_key_loads_none_and_stays(self):
         good = jf.role_record(KEY, "worker", "build", "W1")
@@ -126,9 +128,9 @@ class LoadTests(Base):
         for field in roles.FIELDS:
             with self.subTest(field):
                 text = json.dumps({k: v for k, v in good.items() if k != field})
-                p.write_text(text)
+                p.write_text(text, encoding="utf-8")
                 self.assertIsNone(roles.load(KEY, "worker", "W1"))
-                self.assertEqual(text, p.read_text())
+                self.assertEqual(text, p.read_text(encoding="utf-8"))
 
     def test_scan_and_mode_skip_a_record_with_a_missing_key(self):
         jf.role_record(KEY, "worker", "build", "W1", session="s1")
@@ -136,7 +138,7 @@ class LoadTests(Base):
         for field in roles.FIELDS:
             with self.subTest(field):
                 roles.path(OTHER, "worker", "W1").write_text(
-                    json.dumps({k: v for k, v in good.items() if k != field}))
+                    json.dumps({k: v for k, v in good.items() if k != field}), encoding="utf-8")
                 self.assertEqual([(KEY, "worker")], [(k, r["role"]) for k, r in roles.scan()])
                 self.assertEqual(KEY, roles.mode("s1")[0])
                 self.assertEqual([], roles.led("s1"))
@@ -160,7 +162,7 @@ class TakeTests(Base):
     def test_take_returns_the_written_record(self):
         record = roles.take(KEY, "worker", "build", "W1", jf.me("s1", 5, "t", "job"), Path("/x"))
         self.assertEqual(record, roles.load(KEY, "worker", "W1"))
-        self.assertEqual((2, "job", 5, "t", "/x", False, None, None),
+        self.assertEqual((2, "job", 5, "t", str(Path("/x")), False, None, None),
                          (record["v"], record["id"], record["pid"], record["pid_started"], record["cwd"],
                           record["stopped"], record["woken_for"], record["name"]))
 
@@ -202,7 +204,8 @@ class TakeTests(Base):
     def test_write_is_whole(self):
         roles.take(KEY, "worker", "build", "W1", jf.me("s1"), "/w")
         self.assertEqual(["worker-W1.json"], self.names(KEY))
-        self.assertIn("os.replace", inspect.getsource(roles))
+        self.assertIn("filelock.replace_with_retry", inspect.getsource(roles))
+        self.assertIn("os.replace", inspect.getsource(filelock))
 
 
 class HolderTests(Base):
@@ -356,7 +359,7 @@ class ReadTests(Base):
         jf.role_record(KEY, "worker", "build", "W2")
         jf.role_record(KEY, "leader", "leader")
         jf.role_record(KEY, "worker", "build", "W1")
-        (paths.key_dir(KEY) / "sessions" / "worker-W3.json").write_text("junk")
+        (paths.key_dir(KEY) / "sessions" / "worker-W3.json").write_text("junk", encoding="utf-8")
         self.assertEqual([("leader", None), ("worker", "W1"), ("worker", "W2"), ("worker", None)],
                          [(r["role"], r["workspace"]) for r in roles.list(KEY)])
 
@@ -364,11 +367,11 @@ class ReadTests(Base):
         jf.role_record(OTHER, "leader", "leader")
         jf.role_record(KEY, "worker", "build", "W1")
         jf.role_record(KEY, "leader", "leader")
-        text = (paths.key_dir(KEY) / "sessions" / "leader.json").read_text()
+        text = (paths.key_dir(KEY) / "sessions" / "leader.json").read_text(encoding="utf-8")
         for name in ("worktrees", "bad key"):
             d = paths.home() / name / "sessions"
             d.mkdir(parents=True)
-            (d / "leader.json").write_text(text)
+            (d / "leader.json").write_text(text, encoding="utf-8")
         self.assertEqual([(KEY, "leader"), (KEY, "worker"), (OTHER, "leader")],
                          [(k, r["role"]) for k, r in roles.scan()])
 
@@ -400,6 +403,14 @@ class ReadTests(Base):
 
 
 class RetakeTests(Base):
+    def test_drifted_ps_text_of_the_same_process(self):
+        record = jf.role_record(KEY, session="s1", pid=7, pid_started="Wed Dec 23 14:32:34 2026")
+        me = jf.me("s2", 7, "ticks:boot-a:500")
+        with mock.patch.object(identity, "_wall_clock", return_value=1798036357):  # 14:32:37
+            self.assertTrue(roles.is_own(record, me))
+            key, taken = roles.retake(me)
+        self.assertEqual((KEY, "s2", "ticks:boot-a:500"), (key, taken["session"], taken["pid_started"]))
+
     def test_by_job_id_keeps_other_fields(self):
         before = jf.role_record(KEY, id="j1", session="old", name="n", stopped=True, pid=3, pid_started="x")
         result = roles.retake(jf.me("s1", 9, "t9", "j1"))
@@ -433,9 +444,9 @@ class LeaderTests(Base):
     def test_require_leader_own_session_writes_nothing(self):
         jf.role_record(KEY, "leader", "leader", session="s1")
         p = roles.path(KEY, "leader")
-        before = (p.read_text(), p.stat().st_mtime_ns)
+        before = (p.read_text(encoding="utf-8"), p.stat().st_mtime_ns)
         roles.require_leader(KEY, jf.me("s1"))
-        self.assertEqual(before, (p.read_text(), p.stat().st_mtime_ns))
+        self.assertEqual(before, (p.read_text(encoding="utf-8"), p.stat().st_mtime_ns))
 
     def test_require_leader_updates_session_of_own_record(self):
         before = jf.role_record(KEY, "leader", "leader", session="old", id="bgL", pid=3, pid_started="x")
@@ -522,7 +533,7 @@ class UpdateDropTests(Base):
     def test_drop_all(self):
         jf.role_record(KEY, "worker", "build", "W1")
         jf.role_record(KEY, "leader", "leader")
-        (paths.key_dir(KEY) / "sessions" / "junk.json").write_text("{")
+        (paths.key_dir(KEY) / "sessions" / "junk.json").write_text("{", encoding="utf-8")
         self.assertEqual(3, roles.drop_all(KEY))
         self.assertEqual([], self.names(KEY))
         self.assertEqual(0, roles.drop_all(OTHER))
@@ -560,6 +571,54 @@ class LockTests(Base):
         mover.join(5)
         self.assertTrue(done.is_set())
         self.assertFalse(roles.path(KEY, "worker").exists())
+
+
+class RetryTests(Base):
+    """A record file another process holds open on Windows."""
+
+    def setUp(self):
+        super().setUp()
+        self.record = jf.role_record(KEY)
+        self.path = roles.path(KEY, "worker", "W1")
+        self.patch(filelock.time, "sleep")
+
+    def patch(self, target, name, *args, **kwargs):
+        patcher = mock.patch.object(target, name, *args, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def windows(self, value=True):
+        self.patch(filelock, "_WINDOWS", value)
+
+    def test_write_succeeds_after_two_failures(self):
+        self.windows()
+        self.patch(filelock.os, "replace", side_effect=fail_then(os.replace, 2))
+        roles._write(self.path, {**self.record, "name": "n"})
+        self.assertEqual("n", roles._read(self.path)["name"])
+
+    def test_write_gives_up_after_ten_attempts(self):
+        self.windows()
+        replace = self.patch(filelock.os, "replace", side_effect=PermissionError)
+        with self.assertRaises(PermissionError):
+            roles._write(self.path, self.record)
+        self.assertEqual(10, replace.call_count)
+
+    def test_read_succeeds_after_two_failures(self):
+        self.windows()
+        self.patch(Path, "read_text", autospec=True, side_effect=fail_then(Path.read_text, 2))
+        self.assertEqual(self.record, roles._read(self.path))
+
+    def test_read_gives_no_record_after_ten_attempts(self):
+        self.windows()
+        read = self.patch(Path, "read_text", autospec=True, side_effect=PermissionError)
+        self.assertIsNone(roles._read(self.path))
+        self.assertEqual(10, read.call_count)
+
+    def test_posix_read_is_one_attempt(self):
+        self.windows(False)
+        read = self.patch(Path, "read_text", autospec=True, side_effect=PermissionError)
+        self.assertIsNone(roles._read(self.path))
+        self.assertEqual(1, read.call_count)
 
 
 class FixtureTests(Base):

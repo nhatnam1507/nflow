@@ -14,7 +14,8 @@ BRANCH = "feat/KEY-1-x"
 
 
 def run(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          encoding="utf-8").stdout.strip()
 
 
 def make_repo(path, branch=None):
@@ -32,7 +33,7 @@ def make_repo(path, branch=None):
 def commit(repo, *names):
     for name in names:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(name)
+        (repo / name).write_text(name, encoding="utf-8")
     run(repo, "add", "-A")
     run(repo, "commit", "-q", "-m", "c " + ",".join(names))
     return run(repo, "rev-parse", "HEAD")
@@ -54,7 +55,7 @@ class TempHome(unittest.TestCase):
         d = self.home / key
         d.mkdir()
         header = "".join(f"- Repo: {name} {path}\n" for name, path in repos.items())
-        (d / "prd.md").write_text(f"# PRD\n\n{header}")
+        (d / "prd.md").write_text(f"# PRD\n\n{header}", encoding="utf-8")
         for n, (name, repo, branch) in enumerate(workspaces, 1):
             jf.task(key, f"T{n}", workspace={"name": name, "repo": repo, "branch": branch, "base": "main"})
 
@@ -117,7 +118,7 @@ class MarkerRolesTests(TempHome):
         self.assertIsNone(keys.resolve("s1"))
 
     def test_no_bridge_left(self):
-        text = (Path(keys.__file__)).read_text()
+        text = (Path(keys.__file__)).read_text(encoding="utf-8")
         self.assertNotIn("sessions", text)
         self.assertNotIn("TEMPORARY", text)
 

@@ -116,7 +116,7 @@ def carry_over(d, state, prev_tasks, prd_lines, declared, branch):
             if not path.is_file():
                 errors.append(f"{item}: tasks/{item}.md not found")
                 continue
-            ws, err = carried_workspace(item, path.read_text(), repos, declared, branch, state["phase"])
+            ws, err = carried_workspace(item, path.read_text(encoding="utf-8"), repos, declared, branch, state["phase"])
             if err:
                 errors.append(err)
                 continue
@@ -171,7 +171,7 @@ def check(d, files, state, known, prev_tasks):
         if journal.number(f.stem) <= highest:
             errors.append(f"{f.name} is not new: its number must be higher than every registered task "
                           f"(highest: T{highest})")
-    texts = {f.stem: f.read_text() for f in new}
+    texts = {f.stem: f.read_text(encoding="utf-8") for f in new}
     after = {i: read_after(text) for i, text in texts.items()}
     for i, deps in after.items():
         errors += [f"{i}: After names {a}, which is not registered or in the new task set"
@@ -187,7 +187,7 @@ def check(d, files, state, known, prev_tasks):
     if errors:
         return errors, None
     unlinked = {i: [a for a in deps if not changes[i] & changes[a]] for i, deps in local.items()}
-    prd_lines = prd.read_text().splitlines()
+    prd_lines = prd.read_text(encoding="utf-8").splitlines()
     declared, _ = workspaces.read(prd_lines)
     branch = workspaces.read_branch(prd_lines)
     resolved = {}

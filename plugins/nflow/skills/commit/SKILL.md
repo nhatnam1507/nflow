@@ -5,7 +5,7 @@ description: |
   Commits message (scope = the changed folder), without asking for
   confirmation. Use whenever the user wants to commit work to git, in any
   wording — even if they don't say "conventional" or "commit skill".
-allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git add *) Bash(git commit *) Bash(git rev-parse *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/record_commit.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *)
+allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git add *) Bash(git commit *) Bash(git rev-parse *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/record_commit.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/record_commit.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *)
 ---
 
 # Commit (Conventional Commits)
@@ -111,7 +111,7 @@ Report success with the commit hash, or surface any hook failures for the user t
 Only after the commit succeeded. Get its sha (`git rev-parse HEAD`) and run:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/record_commit.py <sha>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/record_commit.py" <sha>
 ```
 
 The script takes the key from this session's nflow record (written by `/nflow:brainstorm` or `/nflow:build`), so pass only the sha.
@@ -126,14 +126,14 @@ Read its JSON:
   - The commit fixes one of them (for example the task added for a PR review thread): close it and add no task.
 
     ```bash
-    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <id> done --note "<what the commit fixed, the verify commands run and their results>" --evidence <sha>
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <id> done --note "<what the commit fixed, the verify commands run and their results>" --evidence <sha>
     ```
 
   - Otherwise add a follow-up task, read `{"task": "T<n>"}` from its output, then close it:
 
     ```bash
-    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py <key> --title "<title>" --why "<why>" --evidence <sha>
-    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> T<n> done --note "<what the commit fixed, the verify commands run and their results>" --evidence <sha>
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" <key> --title "<title>" --why "<why>" --evidence <sha>
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> T<n> done --note "<what the commit fixed, the verify commands run and their results>" --evidence <sha>
     ```
 
     Add `--fixes T<n>` to `add.py` when `tasks` in the output names the planned task this commit fixes.

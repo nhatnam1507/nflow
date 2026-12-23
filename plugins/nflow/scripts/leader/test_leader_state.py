@@ -27,7 +27,7 @@ class StateTests(LeaderBase):
         out = self.run_state("sess-lead", KEY, "extra", "words")
         self.assertEqual(set(out), {"skill", "key", "status"})
         self.assertEqual((out["skill"], out["key"]), ("leader", KEY))
-        self.assertEqual(json.loads(self.leader_path().read_text())["session"], "sess-lead")
+        self.assertEqual(json.loads(self.leader_path().read_text(encoding="utf-8"))["session"], "sess-lead")
         self.assertFalse((paths.key_dir(KEY) / "leader.json").exists())
         self.assertTrue(out["status"]["leader"]["mine"])
         self.assertEqual([w["name"] for w in out["status"]["workspaces"]], ["W1"])
@@ -36,12 +36,12 @@ class StateTests(LeaderBase):
         self.plan(W1)
         pid = os.getpid()
         self.leader(session="sess-other", pid=pid, pid_started=identity.process_started(pid), cwd="/elsewhere")
-        before = self.leader_path().read_text()
+        before = self.leader_path().read_text(encoding="utf-8")
         error = self.run_state("sess-lead", KEY)["error"]
         self.assertEqual(error["code"], "leader_held")
         for text in ("sess-other", str(pid), "/elsewhere"):
             self.assertIn(text, error["message"])
-        self.assertEqual(self.leader_path().read_text(), before)
+        self.assertEqual(self.leader_path().read_text(encoding="utf-8"), before)
 
     def test_dead_holder_is_replaced(self):
         self.plan(W1)
@@ -50,13 +50,13 @@ class StateTests(LeaderBase):
                 self.leader(session="sess-dead", **fields)
                 out = self.run_state("sess-lead", KEY)
                 self.assertNotIn("error", out)
-                self.assertEqual(json.loads(self.leader_path().read_text())["session"], "sess-lead")
+                self.assertEqual(json.loads(self.leader_path().read_text(encoding="utf-8"))["session"], "sess-lead")
 
     def test_own_record_adopted_keeps_worker_records(self):
         self.plan(W1)
         self.worker(W1, session="sess-w", stopped=True)
         worker_file = roles.path(KEY, "worker", "W1")
-        worker_before = worker_file.read_text()
+        worker_before = worker_file.read_text(encoding="utf-8")
         pid = os.getpid()
         cases = (("same session", {}, {}),
                  ("same id", {"session": "sess-old", "id": "job1"}, {"CLAUDE_JOB_DIR": "/x/job1"}),
@@ -67,8 +67,8 @@ class StateTests(LeaderBase):
                 self.leader(**fields)
                 for _ in range(2):
                     self.assertNotIn("error", self.run_state("sess-lead", KEY, env=env))
-                    self.assertEqual(json.loads(self.leader_path().read_text())["session"], "sess-lead")
-                    self.assertEqual(worker_file.read_text(), worker_before)
+                    self.assertEqual(json.loads(self.leader_path().read_text(encoding="utf-8"))["session"], "sess-lead")
+                    self.assertEqual(worker_file.read_text(encoding="utf-8"), worker_before)
 
     def test_brainstorm_record_moves_to_leader(self):
         self.plan(W1)
@@ -77,12 +77,12 @@ class StateTests(LeaderBase):
         self.assertNotIn("error", self.run_state("sess-lead", KEY))
         records = sorted((paths.key_dir(KEY) / "sessions").glob("*.json"))
         self.assertEqual([p.name for p in records], ["leader.json"])
-        self.assertEqual(json.loads(records[0].read_text())["session"], "sess-lead")
+        self.assertEqual(json.loads(records[0].read_text(encoding="utf-8"))["session"], "sess-lead")
 
     def test_session_id_from_environment(self):
         self.plan(W1)
         self.assertNotIn("error", self.run_state("old-id", KEY, session="new-id"))
-        self.assertEqual(json.loads(self.leader_path().read_text())["session"], "new-id")
+        self.assertEqual(json.loads(self.leader_path().read_text(encoding="utf-8"))["session"], "new-id")
 
     def test_invalid_session_id(self):
         self.plan(W1)
@@ -91,7 +91,7 @@ class StateTests(LeaderBase):
 
     def test_usage_no_tasks_old_layout(self):
         (paths.home() / "KEY-3").mkdir(parents=True)
-        (paths.home() / "KEY-3" / "plan.md").write_text("old")
+        (paths.home() / "KEY-3" / "plan.md").write_text("old", encoding="utf-8")
         for args, code, key in (((), "usage", None), (("sess-lead",), "usage", None),
                                 (("sess-lead", "KEY-2"), "no_tasks", "KEY-2"),
                                 (("sess-lead", "KEY-3"), "old_layout", "KEY-3")):
@@ -153,7 +153,7 @@ class StatusTests(LeaderBase):
         self.plan(W1)
         self.make_worktrees(W1)
         self.worker(W1, id="bgx", session="sess-w")
-        (self.fake_dir / "agents_fail").write_text("")
+        (self.fake_dir / "agents_fail").write_text("", encoding="utf-8")
         for label, env in (("non-zero exit", {}), ("no binary", {"NFLOW_CLAUDE": "/nonexistent"})):
             with self.subTest(case=label):
                 self.assertEqual(self.run_status(KEY, env=env)["workspaces"][0]["state"], "unknown")
@@ -162,9 +162,7 @@ class StatusTests(LeaderBase):
         self.plan(W1)
         self.make_worktrees(W1)
         self.worker(W1, id="bgx", session="sess-w")
-        text_claude = self.tmp / "text_claude"
-        text_claude.write_text("#!/bin/sh\necho hello\n")
-        text_claude.chmod(0o755)
+        text_claude = fake_claude.executable(self.tmp / "text_claude", "print('hello')\n")
         out = self.run_status(KEY, env={"NFLOW_CLAUDE": str(text_claude)})
         self.assertEqual(out["workspaces"][0]["state"], "unknown")
 
@@ -186,7 +184,7 @@ class StatusTests(LeaderBase):
         self.plan(W1, W2_STACKED)
         jf.status(KEY, "T1", "done")  # the base has no open task: only its dirty worktree holds W2
         worktree = self.git_worktree(W1)
-        (worktree / "new.txt").write_text("x")
+        (worktree / "new.txt").write_text("x", encoding="utf-8")
         by_name = {w["name"]: w for w in self.run_status(KEY)["workspaces"]}
         self.assertTrue(by_name["W1"]["uncommitted"])
         self.assertEqual(by_name["W2"]["state"], "waiting_base")
@@ -203,7 +201,7 @@ class StatusTests(LeaderBase):
 
     def test_docstrings(self):
         for name in ("state.py", "status.py"):
-            text = (SCRIPTS / "leader" / name).read_text()
+            text = (SCRIPTS / "leader" / name).read_text(encoding="utf-8")
             with self.subTest(script=name):
                 for wanted in ("utils/roles.py", "utils/fleet.py"):
                     self.assertIn(wanted, text)

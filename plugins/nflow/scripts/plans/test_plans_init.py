@@ -39,11 +39,11 @@ class PlansInitBase(unittest.TestCase):
             env = {**os.environ, "NFLOW_HOME": str(self.home)}
         script = PLANS / self.SCRIPTS[args[0]]
         return subprocess.run([sys.executable, str(script), *args[1:]],
-                              capture_output=True, text=True, env=env, cwd=cwd or self.root)
+                              capture_output=True, text=True, encoding="utf-8", env=env, cwd=cwd or self.root)
 
     def write(self, name, text):
         (self.kdir / name).parent.mkdir(parents=True, exist_ok=True)
-        (self.kdir / name).write_text(text)
+        (self.kdir / name).write_text(text, encoding="utf-8")
 
     def state(self, **kwargs):
         r = self.run_cli("init", "K-1", **kwargs)
@@ -59,8 +59,9 @@ class InitTests(PlansInitBase):
         self.assertTrue((self.kdir / "tasks").is_dir())
         self.assertEqual(list((self.kdir / "tasks").iterdir()), [])
         self.assertEqual(first, second)
-        self.assertEqual(first, {"dir": str(self.kdir), "prd": None, "tasks": [], "journal": False,
-                                 "archives": [], "branch": None, "next_task": "T1"})
+        self.assertEqual({**first, "dir": Path(first["dir"])},
+                         {"dir": self.kdir, "prd": None, "tasks": [], "journal": False,
+                          "archives": [], "branch": None, "next_task": "T1"})
 
     def test_prd_status_and_phase(self):
         self.write("prd.md", prd_text(extra_header="- Phase: 2\n"))
@@ -100,7 +101,7 @@ class InitTests(PlansInitBase):
     def test_importable_signature(self):
         result = init.init("K-1", cwd=str(self.root))
 
-        self.assertEqual(result["dir"], str(self.kdir))
+        self.assertEqual(Path(result["dir"]), self.kdir)
         self.assertEqual(result["next_task"], "T1")
 
     def test_no_legacy_field(self):
@@ -132,11 +133,11 @@ class PathTests(PlansInitBase):
         r = self.run_cli("path", "K-1")
 
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), str(self.kdir))
+        self.assertEqual(Path(r.stdout.strip()), self.kdir)
 
     def test_defaults_to_home_dot_nflow(self):
         env = {k: v for k, v in os.environ.items() if k != "NFLOW_HOME"}
-        env["HOME"] = str(self.root)
+        env["HOME"] = env["USERPROFILE"] = str(self.root)
 
         r = self.run_cli("path", "K-1", env=env)
 
@@ -149,7 +150,7 @@ class PathTests(PlansInitBase):
                 r = self.run_cli("path", "K-1", selector)
 
                 self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertEqual(r.stdout.strip(), str(self.kdir / inner))
+                self.assertEqual(Path(r.stdout.strip()), self.kdir / inner)
         self.assertFalse(self.kdir.exists())
 
     def test_rejects_bad_selector(self):
@@ -172,7 +173,7 @@ class PathTests(PlansInitBase):
     def test_prints_the_bare_path(self):
         r = self.run_cli("path", "K-1")
 
-        self.assertEqual(r.stdout, f"{self.kdir}\n")
+        self.assertEqual(Path(r.stdout).as_posix(), f"{self.kdir.as_posix()}\n")
 
     def test_rejects_invalid_key(self):
         r = self.run_cli("path", "../x")
@@ -204,7 +205,7 @@ class ContractTests(unittest.TestCase):
     def test_sources_use_the_cli_entry(self):
         for name in self.NAMES:
             with self.subTest(name=name):
-                text = (PLANS / name).read_text()
+                text = (PLANS / name).read_text(encoding="utf-8")
 
                 self.assertNotIn("sys.exit(", text)
                 self.assertIn("entry.cli(cli_main)", text)
@@ -212,7 +213,7 @@ class ContractTests(unittest.TestCase):
     def test_docstrings_state_the_exit_codes(self):
         for name in self.NAMES:
             with self.subTest(name=name):
-                doc = (PLANS / name).read_text().split('"""')[1]
+                doc = (PLANS / name).read_text(encoding="utf-8").split('"""')[1]
 
                 self.assertIn("Exit 1: error[<code>]: <msg> on stderr. Exit 2: usage. Exit 3: bug (error[internal]).", doc)
 

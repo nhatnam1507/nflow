@@ -56,7 +56,7 @@ Optional section, after `## Approach` and before `## Boundaries`. Use it when on
 
 - Line 1 is `# <key> — <title>`; `<key>` matches the `~/.nflow/<key>/` directory.
 - Header has `- Source:`, `- Status: draft|approved`, `- Updated: YYYY-MM-DD`. Only the user's explicit approval sets `approved`.
-- One `- Repo: <name> <absolute path>` line per repo: name `[A-Za-z0-9._-]+`, path an existing directory. Tasks reference these names.
+- One `- Repo: <name> <absolute path>` line per repo: name `[A-Za-z0-9._-]+`, path an existing directory. The path may be a Windows drive path (`C:/src/api` or `C:\src\api`) and may contain spaces. Tasks reference these names.
 - Optional `- Verify: <repo name> <command>`, one per repo: the name must match a `- Repo:` line, the command is the rest of the line verbatim. `/nflow:build` runs it from the root of the session's checkout (`git rev-parse --show-toplevel`) in its verify step; without the line it runs the project's gate. `validate_prd.py` rejects an unknown repo name, a malformed line and a second line for the same repo.
 - `- Branch: <type>/<key>-<desc>` is required when a repo has no `## Workspaces` line; it is that repo's branch.
 - Optional `- Phase: <N>` (positive integer; absent = 1). When N > 1, `- Supersedes: [prd-p<N-1>.md](./prd-p<N-1>.md)` is required and that archive must exist.

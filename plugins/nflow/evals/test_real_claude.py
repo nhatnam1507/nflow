@@ -38,7 +38,7 @@ REMOVED_GRADERS = (
 
 
 def case_text(case):
-    return (EVALS / case / "case.yaml").read_text()
+    return (EVALS / case / "case.yaml").read_text(encoding="utf-8")
 
 
 def grader_names(case):
@@ -58,13 +58,13 @@ class RealClaudeTests(unittest.TestCase):
     def test_evals_have_no_fake_binary(self):
         listed = subprocess.run(
             ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard", "plugins/nflow/evals"],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, encoding="utf-8", check=True,
         ).stdout.splitlines()
         for rel in listed:
             path = REPO / rel
             if not path.is_file():
                 continue
-            text = path.read_text(errors="ignore")
+            text = path.read_text(encoding="utf-8", errors="ignore")
             for needle in FAKE_NEEDLES:
                 self.assertNotIn(needle, text, rel)
 
@@ -108,7 +108,7 @@ class RealClaudeTests(unittest.TestCase):
     def test_no_trace_in_case_yaml(self):
         for path in EVALS.glob("*/case.yaml"):
             with self.subTest(case=path.parent.name):
-                self.assertNotIn("trace.jsonl", path.read_text())
+                self.assertNotIn("trace.jsonl", path.read_text(encoding="utf-8"))
 
     def test_commit_nothing_pattern(self):
         block = grader_block("commit-nothing", "says-nothing-to-commit")
@@ -119,7 +119,7 @@ class RealClaudeTests(unittest.TestCase):
         self.assertIn("    flags: i\n", block)
 
     def test_dockerfile_pin(self):
-        text = (EVALS / "Dockerfile").read_text()
+        text = (EVALS / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("@anthropic-ai/claude-code@2.1.329", text)
         self.assertNotIn("2.1.318", text)
         self.assertTrue(text.startswith("FROM node:26.13.1-trixie-slim AS node\nFROM golang:1.26\n"))
@@ -134,7 +134,7 @@ class RealClaudeTests(unittest.TestCase):
         self.assertNotIn("nodejs", text)
 
     def test_readme_text(self):
-        text = (EVALS / "README.md").read_text()
+        text = (EVALS / "README.md").read_text(encoding="utf-8")
         lines = text.splitlines()
         self.assertIn("(Go, Node 26.13.1, Claude Code 2.1.329, bubblewrap)", text)
         for needed in ("42 cases", "2.1.329", "2.1.318", "trace.jsonl", "evals and unit tests"):

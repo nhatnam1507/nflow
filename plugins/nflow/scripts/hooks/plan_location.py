@@ -30,7 +30,7 @@ def check(tool_input):
     if misplaced or misplaced_task:
         raise Block("misplaced_plan",
                     f"nflow prds, tasks and archives live in {home}/<key>/, not {p}. Get the dir with: "
-                    f"python3 {scripts_dir}/plans/init.py <key>")
+                    f'python3 "{scripts_dir.as_posix()}/plans/init.py" <key>')
 
 
 def handle(data):

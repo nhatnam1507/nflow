@@ -30,7 +30,7 @@ class UserPromptTests(TempHome):
         """Run the hook; `expect` is (returncode, stdout). A clean run must also have an empty stderr."""
         stdin = json.dumps(payload) if raw is None else raw
         r = subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True, text=True,
-                           env=dict(os.environ))
+                           encoding="utf-8", env=dict(os.environ))
         self.assertEqual((r.returncode, r.stdout), expect)
         if expect[0] == 0:
             self.assertEqual(r.stderr, "")
@@ -38,7 +38,7 @@ class UserPromptTests(TempHome):
 
     def errors_lines(self):
         path = paths.home() / "errors.jsonl"
-        return path.read_text().splitlines() if path.exists() else []
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
     def payload(self, text="hello", prompt_id="p1", session_id="s1", cwd=None, **extra):
         return {"hook_event_name": "UserPromptSubmit", "prompt": text, "prompt_id": prompt_id,
@@ -132,7 +132,7 @@ class UserPromptTests(TempHome):
         from hooks import user_prompt
         self.assertIn("An unexpected failure exits 1 with one stderr line.", user_prompt.__doc__)
         self.assertNotIn("exits 0 silently", user_prompt.__doc__)
-        source = HOOK.read_text()
+        source = HOOK.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.hook(handle)", source)
         self.assertNotIn("sessions", source)
@@ -155,7 +155,8 @@ class UserPromptTests(TempHome):
 
         def decide():
             return subprocess.run([sys.executable, str(DECIDE), KEY, "--who", "user", "--question", "q",
-                                   "--chosen", "c", "--prompt", "last"], env=env, capture_output=True, text=True)
+                                   "--chosen", "c", "--prompt", "last"], env=env, capture_output=True, text=True,
+                                   encoding="utf-8")
 
         self.run_hook(self.payload("<agent-message from=\"a\">report</agent-message>", "p0"))
         failed = decide()

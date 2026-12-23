@@ -103,13 +103,14 @@ Hooks act only in a session that runs `/nflow:brainstorm` or `/nflow:build`. The
 
 | Hook | What it does |
 |---|---|
-| guard | Blocks edits to frozen plan files, the journal, generated files and another workspace's checkout. Denies a write to a key's `sessions/*.json`, `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the leader rules. |
+| guard | Blocks edits to frozen plan files, the journal, generated files and another workspace's checkout. Denies a write to a key's `sessions/*.json`, `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the leader rules. In the nflow mode, and in a leader session, a PowerShell call is refused and the Bash tool is used instead; the four always-on rules cover PowerShell too. |
 | format, plan location, plan validate | Run `gofmt -w` after a `.go` edit; keep prd and task files inside `~/.nflow/<key>/` and reject an invalid one at once. |
 | keep going, compact reminder | The session does not stop while its next step needs no user input; after compaction the next step is repeated; after a fork the new session takes over its record or is told which skill to run again. |
 | recorders, session end | Journal your prompts, answers and each agent's result. At session end, release every record of the session, leader records included, and delete no file. |
 
 ## Requirements
 
+- Linux, macOS, or native Windows with [Git for Windows](https://git-scm.com/downloads/win); `python3` must be on PATH
 - `python3`, `git`, `gofmt` — scripts, worktrees, format hook (Go files)
 - `gh` (logged in) — pr; optional extension `github/gh-stack` for stacked PRs
 - `jq` — evals

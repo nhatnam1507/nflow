@@ -56,7 +56,7 @@ def compact_lines(data, cwd):
         lines.append(line)
     for key in roles.led(data.get("session_id")):
         lines.append(f"nflow: this session is the leader of {key}. "
-                     f"Run python3 {ROOT}/scripts/leader/status.py {key}, then follow the leader skill.")
+                     f'Run python3 "{ROOT.as_posix()}/scripts/leader/status.py" {key}, then follow the leader skill.')
     return lines
 
 

@@ -6,6 +6,7 @@ A failed binary, a missing binary or a listing that is not a JSON list is NflowE
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -18,6 +19,7 @@ UNTRUSTED = "Workspace not trusted"
 POLL_SECONDS = 0.5
 START_SECONDS = 30
 BACKGROUNDED = re.compile(r"backgrounded\s*·\s*(\S+)\s*·")
+_WINDOWS = os.name == "nt"
 
 
 def binary():
@@ -36,8 +38,12 @@ def _trace(args, exit, stderr, start):
 
 def _run(args, cwd=None):
     start = time.monotonic()
+    program = binary()
+    if _WINDOWS:
+        # Windows process creation does not find a `claude.cmd` shim by its bare name.
+        program = shutil.which(program) or program
     try:
-        done = subprocess.run([binary(), *args], capture_output=True, text=True, cwd=cwd)
+        done = subprocess.run([program, *args], capture_output=True, text=True, encoding="utf-8", cwd=cwd)
     except OSError as e:
         _trace(args, None, str(e), start)
         raise NflowError("claude_failed", str(e))

@@ -232,7 +232,7 @@ class FollowupStepTests(Base):
         self.status("T1", "done")
 
     def task_file(self, task_id):
-        return str(self.dir / "tasks" / f"{task_id}.md")
+        return (self.dir / "tasks" / f"{task_id}.md").as_posix()
 
     def test_planned_work_goes_first(self):
         self.register("T1")
@@ -259,8 +259,7 @@ class FollowupStepTests(Base):
         self.done_workspace()
         self.followup("T5")
         jf.role_record(KEY, workspace="W1", id="bg1", session=SID)
-        scripts = state_mod.SCRIPTS_DIR
-        set_status = f"python3 {scripts}/tasks/set_status.py {KEY} <id>"
+        set_status = f'python3 "{state_mod.SCRIPTS_DIR.as_posix()}/tasks/set_status.py" {KEY} <id>'
         self.assertEqual(
             {"step": f"Do T5 now ({self.task_file('T5')}; the Why of each is the request). Verify before you "
                      "close: run the workspace's verify commands (build skill step 5, items 1 to 3). When files "
@@ -274,7 +273,7 @@ class FollowupStepTests(Base):
         self.done_workspace()
         self.followup("T5")
         jf.role_record(KEY, workspace="W1", id=None, session=SID)
-        set_status = f"python3 {state_mod.SCRIPTS_DIR}/tasks/set_status.py {KEY} <id>"
+        set_status = f'python3 "{state_mod.SCRIPTS_DIR.as_posix()}/tasks/set_status.py" {KEY} <id>'
         self.assertEqual(
             {"step": f"Open follow-up task T5 ({self.task_file('T5')}; the Why of each is the request): do the "
                      "work. Verify before you close: run the workspace's verify commands (build skill step 5, "
@@ -282,6 +281,13 @@ class FollowupStepTests(Base):
                      f'close it: {set_status} done --note "<what was done, the verify commands and their '
                      'results>" --evidence <the branch head commit>.',
              "blocking": False, "tasks": []}, self.next())
+
+    def test_a_script_path_with_a_space_is_one_quoted_word(self):
+        self.done_workspace()
+        self.followup("T5")
+        with mock.patch.object(state_mod, "SCRIPTS_DIR", Path("/a b/scripts")):
+            step = self.next()["step"]
+        self.assertIn(f'python3 "/a b/scripts/tasks/set_status.py" {KEY} <id>', step)
 
     def test_two_tasks_in_id_order(self):
         self.done_workspace()
@@ -353,7 +359,7 @@ class CommitStepTests(Base):
         jf.add(KEY, "worktree", workspace="W1", action="created", path=str(self.root), phase=1, stage="plan")
 
     def dirty(self):
-        (self.root / "new.txt").write_text("x")
+        (self.root / "new.txt").write_text("x", encoding="utf-8")
 
     def next(self):
         return state_mod.next_step(KEY, "W1", W1["branch"], SID)
@@ -405,7 +411,8 @@ class CommitStepTests(Base):
 
 class RunTests(Base):
     def run_cli(self, *args):
-        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, cwd=self.root)
+        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
+                           encoding="utf-8", cwd=self.root)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -511,7 +518,7 @@ class RunTests(Base):
             error = json.loads(out.getvalue())["error"]
             self.assertEqual("internal", error["code"])
             self.assertIn(error["message"], ("ValueError: plain", "RuntimeError: boom"))
-        self.assertEqual(2, len((self.home / "errors.jsonl").read_text().splitlines()))
+        self.assertEqual(2, len((self.home / "errors.jsonl").read_text(encoding="utf-8").splitlines()))
 
     def test_docstring(self):
         self.assertIn("utils/roles.py", state_mod.__doc__)
@@ -520,7 +527,7 @@ class RunTests(Base):
         self.assertNotIn("marker", state_mod.__doc__)
 
     def test_no_error_dict_in_source(self):
-        text = SCRIPT.read_text()
+        text = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn('{"error"', text)
         self.assertNotIn("sys.exit(", text)
         self.assertIn("entry.inject(inject_main)", text)
