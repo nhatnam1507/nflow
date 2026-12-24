@@ -7,11 +7,10 @@ file (a .tmp name, then a rename) under the key's journal lock. Any other file i
 reads ignore it and only drop_all removes it. Reading never deletes or rewrites a file.
 """
 import json
-import os
 import re
 from datetime import datetime
 
-from utils import identity, journal, paths
+from utils import filelock, identity, journal, paths
 from utils.errors import NflowError
 
 V = 2
@@ -78,7 +77,7 @@ def _valid(record, file_name):
 
 def _read(p):
     try:
-        return _valid(json.loads(p.read_text()), p.name)
+        return _valid(json.loads(filelock.read_with_retry(p)), p.name)
     except (OSError, ValueError):
         return None
 
@@ -86,8 +85,8 @@ def _read(p):
 def _write(p, record):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(record))
-    os.replace(tmp, p)
+    tmp.write_text(json.dumps(record), encoding="utf-8")
+    filelock.replace_with_retry(tmp, p)
 
 
 def _files(key_dir):
@@ -141,7 +140,7 @@ def _same(a, b):
 def is_own(record, me):
     """True when the record names this session: by session id, by job id, or by pid and its start time."""
     return (_same(record["session"], me["session"]) or _same(record["id"], me["job"])
-            or (_same(record["pid"], me["pid"]) and _same(record["pid_started"], me["pid_started"])))
+            or identity.same_process(record, me))
 
 
 def _holder_alive(record):
@@ -175,7 +174,7 @@ def _remove_other_records(session, key, file_name):
         with journal.locked(other_key):
             again = _read(p)
             if again is not None and again["session"] == session:
-                p.unlink(missing_ok=True)
+                filelock.unlink_with_retry(p)
 
 
 def take(key, role, skill, workspace, me, cwd):
@@ -252,9 +251,7 @@ def retake(me):
     if not identity.valid_session_id(me["session"]):
         return None
     matches = [(key, p, record) for key, p, record in _all()
-               if _same(record["id"], me["job"])
-               or (me["pid"] is not None and me["pid_started"] is not None
-                   and record["pid"] == me["pid"] and record["pid_started"] == me["pid_started"])]
+               if _same(record["id"], me["job"]) or identity.same_process(record, me)]
     if len(matches) != 1:
         return None
     key, p, _ = matches[0]
@@ -329,7 +326,7 @@ def drop(key, role, workspace=None):
     with journal.locked(key):
         if not p.is_file():
             return 0
-        p.unlink(missing_ok=True)
+        filelock.unlink_with_retry(p)
         return 1
 
 
@@ -338,5 +335,5 @@ def drop_all(key):
     with journal.locked(key) as d:
         found = sorted((d / "sessions").glob("*.json"))
         for p in found:
-            p.unlink(missing_ok=True)
+            filelock.unlink_with_retry(p)
         return len(found)

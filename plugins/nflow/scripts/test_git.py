@@ -1,4 +1,5 @@
 """Tests for utils/git.py run, toplevel and dirty. Run from this directory: python3 -m unittest"""
+import os
 import subprocess
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ class GitTestCase(unittest.TestCase):
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
-        (self.repo / "a.txt").write_text("a\n")
+        (self.repo / "a.txt").write_text("a\n", encoding="utf-8")
         jf.git(self.repo, "add", "a.txt")
         jf.git(self.repo, "commit", "-q", "-m", "init")
 
@@ -33,7 +34,7 @@ class RunTests(GitTestCase):
 
     def test_output_is_not_stripped(self):
         self.assertTrue(git.run(self.repo, "status", "--porcelain").stdout == "")
-        (self.repo / "a.txt").write_text("changed\n")
+        (self.repo / "a.txt").write_text("changed\n", encoding="utf-8")
         self.assertEqual(" M a.txt\n", git.run(self.repo, "status", "--porcelain").stdout)
 
     def test_input_is_passed_on_stdin(self):
@@ -50,6 +51,7 @@ class ToplevelTests(GitTestCase):
         sub.mkdir()
         self.assertEqual(self.repo, git.toplevel(sub))
 
+    @unittest.skipIf(os.name == "nt", "creating a symlink needs a privilege")
     def test_symlinked_path_resolves(self):
         link = self.tmp / "link"
         link.symlink_to(self.repo)
@@ -69,11 +71,11 @@ class DirtyTests(GitTestCase):
         self.assertFalse(git.dirty(self.repo))
 
     def test_modified(self):
-        (self.repo / "a.txt").write_text("changed\n")
+        (self.repo / "a.txt").write_text("changed\n", encoding="utf-8")
         self.assertTrue(git.dirty(self.repo))
 
     def test_untracked(self):
-        (self.repo / "new.txt").write_text("x\n")
+        (self.repo / "new.txt").write_text("x\n", encoding="utf-8")
         self.assertTrue(git.dirty(self.repo))
 
     def test_non_repo(self):

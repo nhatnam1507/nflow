@@ -5,12 +5,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone
 
 from utils import errors, identity, paths, trace
 
 _SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[1]
+_WINDOWS = os.name == "nt"
+_DRIVE_PATH = re.compile(r"[A-Za-z]:\\")
 
 
 def _script():
@@ -22,12 +25,37 @@ def _bug(e):
     return f"{type(e).__name__}: {e}".replace("\n", "; ")
 
 
+def _utf8_output():
+    """Windows writes piped output with the ANSI code page, which cannot hold every character."""
+    if not _WINDOWS:
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
+
+
+def _slashes(value):
+    """On Windows, write drive paths with '/': Bash drops the backslashes of a copied path."""
+    if not _WINDOWS:
+        return value
+    if isinstance(value, dict):
+        return {k: _slashes(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_slashes(v) for v in value]
+    if isinstance(value, str) and _DRIVE_PATH.match(value) and "\n" not in value and "\r" not in value:
+        return value.replace("\\", "/")
+    return value
+
+
+def json_line(value):
+    """One JSON line of output. A script that builds its own lines uses this, so their paths are converted."""
+    return json.dumps(_slashes(value))
+
+
 def _emit(value):
     """Print a dict or list as one JSON line, a str as is, nothing for None."""
-    if isinstance(value, (dict, list)):
-        print(json.dumps(value))
-    elif value is not None:
-        print(value)
+    if value is not None:
+        print(json_line(value) if isinstance(value, (dict, list)) else _slashes(value))
 
 
 def log_error(family, code, message, session=None):
@@ -39,7 +67,7 @@ def log_error(family, code, message, session=None):
                 "code": code, "message": message,
                 "session": session or identity.me()["session"] or None,
                 "cwd": os.getcwd()}
-        with open(home / "errors.jsonl", "a") as f:
+        with open(home / "errors.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(line) + "\n")
     except Exception:
         pass
@@ -102,6 +130,7 @@ def _trace(key, session, family, exit_code, code, start, args, **hook_fields):
 
 def cli(run):
     """Run `run(argv)`: ok 0 with its result on stdout, a known refusal 1 (usage 2), a bug 3."""
+    _utf8_output()
     start = time.monotonic()
     args = sys.argv[1:]
     session = _session()
@@ -131,6 +160,7 @@ def cli(run):
 def hook(handler, block="stderr"):
     """Run `handler(payload)` on the JSON object read from stdin. A Block refuses the tool call: exit 2
     with the reason on stderr, or a deny decision on stdout. A bug exits 1 with one stderr line."""
+    _utf8_output()
     start = time.monotonic()
     payload = None
     session = None
@@ -138,7 +168,8 @@ def hook(handler, block="stderr"):
     exit_code, code, decision = 1, None, "error"
     try:
         try:
-            payload = json.load(sys.stdin)
+            # Claude Code sends UTF-8; sys.stdin would decode it with the locale's code page.
+            payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("hook input is not a JSON object")
             session = payload.get("session_id")
@@ -171,6 +202,7 @@ def hook(handler, block="stderr"):
 
 def inject(run):
     """Run `run(argv)` and print one JSON line, always exit 0: its dict, or {"error": {code, message, hint}}."""
+    _utf8_output()
     start = time.monotonic()
     args = sys.argv[1:]
     session = _session()
@@ -178,13 +210,13 @@ def inject(run):
     exit_code, code = 1, None  # what an exception the wrapper does not catch leaves
     try:
         try:
-            print(json.dumps(run(args)))
+            print(json_line(run(args)))
             exit_code = 0
         except errors.NflowError as e:
-            print(json.dumps({"error": {"code": e.code, "message": e.message, "hint": e.hint}}))
+            print(json_line({"error": {"code": e.code, "message": e.message, "hint": e.hint}}))
             exit_code, code = 0, e.code
         except Exception as e:
-            print(json.dumps({"error": {"code": "internal", "message": _bug(e), "hint": None}}))
+            print(json_line({"error": {"code": "internal", "message": _bug(e), "hint": None}}))
             log_error("inject", "internal", _bug(e))
             exit_code, code = 0, "internal"
     finally:

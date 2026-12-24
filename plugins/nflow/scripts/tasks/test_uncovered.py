@@ -21,13 +21,14 @@ BRANCH = "feat/KEY-1-x"
 
 
 def run(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                          encoding="utf-8").stdout.strip()
 
 
 def commit(repo, *names):
     for name in names:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text(name)
+        (repo / name).write_text(name, encoding="utf-8")
     run(repo, "add", "-A")
     run(repo, "commit", "-q", "-m", "c " + ",".join(names))
     return run(repo, "rev-parse", "HEAD")
@@ -53,7 +54,7 @@ class Base(unittest.TestCase):
         commit(self.repo, "a.txt")
         key_dir = self.root / "home" / KEY
         key_dir.mkdir(parents=True)
-        (key_dir / "prd.md").write_text(f"# PRD\n\n- Repo: repo {self.repo}\n")
+        (key_dir / "prd.md").write_text(f"# PRD\n\n- Repo: repo {self.repo}\n", encoding="utf-8")
 
     def branch(self, name, start="main"):
         run(self.repo, "checkout", "-q", "-b", name, start)
@@ -77,13 +78,13 @@ class UncoveredTests(Base):
                          uncovered_mod.uncovered(KEY))
         self.assertEqual(uncovered_mod.uncovered(KEY), uncovered_mod.cli_main([KEY]))
         proc = subprocess.run([sys.executable, str(Path(uncovered_mod.__file__)), KEY],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((0, uncovered_mod.uncovered(KEY)), (proc.returncode, json.loads(proc.stdout)))
 
     def test_empty_list(self):
         self.register(workspace("W1", "main"))
         proc = subprocess.run([sys.executable, str(Path(uncovered_mod.__file__)), KEY],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((0, "[]"), (proc.returncode, proc.stdout.strip()))
 
     def test_deleted_branch_skipped(self):

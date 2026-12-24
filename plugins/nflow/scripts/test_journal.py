@@ -186,22 +186,22 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(set(journal.claim_of({})), {"session", "pid", "pid_started", "cwd", "ts"})
 
     def test_entry_reads_identity(self):
-        self.assertNotIn("CLAUDE_CODE_SESSION_ID", (UTILS / "entry.py").read_text())
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", (UTILS / "entry.py").read_text(encoding="utf-8"))
 
     def test_no_claude_pid_in_journal(self):
-        self.assertNotIn("CLAUDE_PID", (UTILS / "journal.py").read_text())
+        self.assertNotIn("CLAUDE_PID", (UTILS / "journal.py").read_text(encoding="utf-8"))
 
 
 class ReadEventsTests(Base):
     def test_invalid_json_line_is_journal_corrupt(self):
-        self.journal_path.write_text("{bad\n" + json.dumps(VALID["task"]) + "\n")
+        self.journal_path.write_text("{bad\n" + json.dumps(VALID["task"]) + "\n", encoding="utf-8")
         with self.assertRaises(NflowError) as raised:
             journal.read_events(self.journal_path)
         self.assertEqual("journal_corrupt", raised.exception.code)
         self.assertRegex(str(raised.exception), r"line 1: invalid JSON")
 
     def test_non_object_line_is_journal_corrupt(self):
-        self.journal_path.write_text("[1, 2]\n")
+        self.journal_path.write_text("[1, 2]\n", encoding="utf-8")
         with self.assertRaises(NflowError) as raised:
             journal.read_events(self.journal_path)
         self.assertEqual("journal_corrupt", raised.exception.code)
@@ -212,22 +212,22 @@ class WriteTests(Base):
     def test_write_after_a_whole_last_line_without_newline_keeps_it(self):
         jf.task(KEY, "T1")
         path = paths.key_dir(KEY) / "journal.jsonl"
-        path.write_text(path.read_text().rstrip("\n"))
+        path.write_text(path.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
         jf.task(KEY, "T2")
         self.assertEqual(list(journal.replay(KEY)["tasks"]), ["T1", "T2"])
 
     def test_write_after_a_partial_last_line_keeps_the_journal_readable(self):
         jf.task(KEY, "T1")
         path = paths.key_dir(KEY) / "journal.jsonl"
-        with open(path, "a") as f:
+        with open(path, "a", encoding="utf-8") as f:
             f.write('{"event": "status", "ta')  # a crash mid-append
         self.assertIn("T1", journal.replay(KEY)["tasks"])
         jf.status(KEY, "T1", "in_progress")
         self.assertEqual(journal.replay(KEY)["tasks"]["T1"]["status"], "in_progress")
-        self.assertTrue(path.read_text().endswith("\n"))
+        self.assertTrue(path.read_text(encoding="utf-8").endswith("\n"))
 
     def lines(self):
-        return [json.loads(line) for line in self.journal_path.read_text().splitlines()]
+        return [json.loads(line) for line in self.journal_path.read_text(encoding="utf-8").splitlines()]
 
     def test_stamps_phase(self):
         jf.add(KEY, "prompt", stage="design", id="U1", prompt_id="p", text="a")
@@ -320,7 +320,7 @@ class ReplayTests(Base):
 
     def test_graph_survives_deleted_tasks_dir(self):
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T1.md").write_text("# T1 — other\n")
+        (self.dir / "tasks" / "T1.md").write_text("# T1 — other\n", encoding="utf-8")
         jf.task(KEY, "T1", title="from journal")
         before = journal.replay(KEY)
         for f in (self.dir / "tasks").iterdir():

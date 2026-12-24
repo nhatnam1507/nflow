@@ -2,15 +2,13 @@
 
 One JSON line per script run (`run`) and per `claude` call (`claude`). When trace.jsonl reaches MAX_BYTES it
 becomes trace.1.jsonl (an older trace.1.jsonl is replaced) and a new trace.jsonl starts. Rotation and append
-run under an exclusive flock on `.trace.lock`, which is not the journal lock. Tracing is best effort: no
-function here fails, and a line is dropped when it cannot be written.
+run under an exclusive lock on `.trace.lock` taken through `utils/filelock.py`, which is not the journal lock.
+Tracing is best effort: no function here fails, and a line is dropped when it cannot be written.
 """
-import fcntl
 import json
-import os
 from datetime import datetime
 
-from utils import paths, roles
+from utils import filelock, paths, roles
 
 MAX_BYTES = 1048576
 ARG_CHARS = 200
@@ -40,16 +38,12 @@ def write(key, line):
         if not d.is_dir():
             return
         text = json.dumps(line) + "\n"
-        with open(d / ".trace.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            try:
-                live = d / "trace.jsonl"
-                if live.exists() and live.stat().st_size >= MAX_BYTES:
-                    os.replace(live, d / "trace.1.jsonl")
-                with open(live, "a") as f:
-                    f.write(text)
-            finally:
-                fcntl.flock(lock, fcntl.LOCK_UN)
+        with filelock.exclusive(d / ".trace.lock"):
+            live = d / "trace.jsonl"
+            if live.exists() and live.stat().st_size >= MAX_BYTES:
+                filelock.replace_with_retry(live, d / "trace.1.jsonl")
+            with open(live, "a", encoding="utf-8") as f:
+                f.write(text)
     except Exception:
         pass
 

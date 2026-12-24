@@ -4,7 +4,7 @@ import re
 from utils import frontmatter, git, paths
 
 WS_ID = re.compile(r"W\d+")
-REPO_LINE = re.compile(r"^- Repo: ([A-Za-z0-9._-]+) (/\S+)\s*$")
+REPO_LINE = re.compile(r"^- Repo: ([A-Za-z0-9._-]+) ((?:/|[A-Za-z]:[\\/])\S(?:.*\S)?)\s*$")
 WS_LINE = re.compile(r"^- (W\d+): repo=(\S+) branch=(\S+) base=(\S+)\s*$")
 TASK_WORKSPACE =re.compile(r"^- Workspace: (W\d+)\s*$", re.M)
 BRANCH_LINE = re.compile(r"^- Branch: (\S+)\s*$")
@@ -151,7 +151,7 @@ def parse_repos(lines):
 def prd_repos(key):
     """{name: path} from the '- Repo:' header lines of the key's prd.md; {} without a readable prd."""
     try:
-        lines = (paths.key_dir(key) / "prd.md").read_text().splitlines()
+        lines = (paths.key_dir(key) / "prd.md").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
         return {}
     return parse_repos(lines[:frontmatter.header_end(lines)])[0]

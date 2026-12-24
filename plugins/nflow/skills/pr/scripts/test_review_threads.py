@@ -37,7 +37,7 @@ class ReviewThreadsTests(unittest.TestCase):
 
     def write_json(self, *threads):
         path = self.root / "threads.json"
-        path.write_text(json.dumps(result(*threads)))
+        path.write_text(json.dumps(result(*threads)), encoding="utf-8")
         return str(path)
 
     def run_main(self, *argv):
@@ -115,7 +115,7 @@ class ReviewThreadsTests(unittest.TestCase):
         self.assertEqual((1, []), missing[:2])
         self.assertTrue(missing[2].startswith("error: "))
         bad = self.root / "bad.json"
-        bad.write_text("not json")
+        bad.write_text("not json", encoding="utf-8")
         invalid = self.run_main("--json", str(bad))
         self.assertEqual((1, []), invalid[:2])
         self.assertTrue(invalid[2].startswith("error: "))

@@ -9,25 +9,25 @@ description: >
   "let's think this through" or name a Jira ticket to plan.
 compatibility: Designed for Claude Code (uses AskUserQuestion and Agent tools, with Explore agents for code gathering; Atlassian MCP optional) and the prd-reviewer and planner agents. Needs python3.
 argument-hint: "[key]"
-allowed-tools: Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/archive.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py *) Read(~/.nflow/**) Edit(~/.nflow/**)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/archive.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/archive.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py *) Read(~/.nflow/**) Edit(~/.nflow/**)
 ---
 
 # Brainstorm — turn a goal into an agreed plan
 
 Output: `~/.nflow/<key>/prd.md` (the agreed plan) and `~/.nflow/<key>/tasks/` (the plan cut into registered tasks), so `/nflow:build <key>` can execute in a fresh session without this conversation.
 
-Work is a phase: one cycle under one approved prd. A phase has stages (design, plan, build, review, ship); this skill runs design and plan. Each step below is a template task of the phase (`P<N>.gather`, `clarify`, `draft`, `prd-review`, `approve`, `decompose`, `register`, `worktrees`). Closing a step is `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <id> done`; the script refuses when the step's check fails.
+Work is a phase: one cycle under one approved prd. A phase has stages (design, plan, build, review, ship); this skill runs design and plan. Each step below is a template task of the phase (`P<N>.gather`, `clarify`, `draft`, `prd-review`, `approve`, `decompose`, `register`, `worktrees`). Closing a step is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <id> done`; the script refuses when the step's check fails.
 
 Principles:
 
 1. **The plan must stand alone.** The build session sees only the files. Every decision, file path, and acceptance check goes into them — nothing lives only in chat.
 2. **Ask about intent, look up facts.** Read the ticket and the code for anything discoverable. Only ask the user what the code can't answer: goal, scope, trade-offs, priorities.
 3. **No embedded decisions.** If an engineer would have to make a judgment call, the plan isn't done. Resolve it with the user now.
-4. **Every decision is recorded.** A later phase must account for them. AskUserQuestion answers are recorded by a hook; do not repeat them. A plain-text answer is recorded with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who user --prompt last --question <q> --chosen <c>`. Only prompts typed after this skill started are recorded (the session's record is the nflow mode), so `--prompt last` is refused with `error[no_prompt]` when the answer came in the prompt that started the skill. Then ask the user to send the answer again in a new message, stop, and record it from that reply. Your own run-time decisions are recorded with `decide.py <key> --who agent --question <q> --chosen <c> --why <w> --evidence <e>`.
+4. **Every decision is recorded.** A later phase must account for them. AskUserQuestion answers are recorded by a hook; do not repeat them. A plain-text answer is recorded with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who user --prompt last --question <q> --chosen <c>`. Only prompts typed after this skill started are recorded (the session's record is the nflow mode), so `--prompt last` is refused with `error[no_prompt]` when the answer came in the prompt that started the skill. Then ask the user to send the answer again in a new message, stop, and record it from that reply. Your own run-time decisions are recorded with `decide.py <key> --who agent --question <q> --chosen <c> --why <w> --evidence <e>`.
 
 ## State
 
-!`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py ${CLAUDE_SESSION_ID} $ARGUMENTS`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py" ${CLAUDE_SESSION_ID} $ARGUMENTS`
 
 If the state has `error`, print its `message` and `hint` and stop. Read from disk when this skill started: `key`, `plan` and `next`. `next` is `{step, blocking, tasks}`: `step` is the work to do (trust it over memory), `tasks` lists the ready template tasks. `<N>` below is the phase number from `plan.prd.phase` (or the phase of the ids in `next.tasks`). Hooks keep this session on track: after compaction they repeat the next step, and the session can't stop while `decompose`, `register` or `worktrees` is the next step.
 
@@ -44,16 +44,16 @@ Scripts exit 0 (JSON on stdout), 1 (a known refusal, `error[<code>]` on stderr),
 
 ## 1. Resolve the key
 
-The key names the docs directory and links sessions. The first word of the argument is the key when it is the only word, when it is a Jira key (`[A-Z]+-[0-9]+`), or when `~/.nflow/<word>/` already holds a `journal.jsonl` or a `prd.md`. Otherwise the key comes from the `[A-Z]+-[0-9]+` in the current branch. Free text without a key gives a null key. If `key` is null, ask with AskUserQuestion: offer 1–2 short kebab-case keys generated from the goal (e.g. `alert-grpc-get`); the user can type a Jira key via Other. Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py ${CLAUDE_SESSION_ID} <key>`.
+The key names the docs directory and links sessions. The first word of the argument is the key when it is the only word, when it is a Jira key (`[A-Z]+-[0-9]+`), or when `~/.nflow/<word>/` already holds a `journal.jsonl` or a `prd.md`. Otherwise the key comes from the `[A-Z]+-[0-9]+` in the current branch. Free text without a key gives a null key. If `key` is null, ask with AskUserQuestion: offer 1–2 short kebab-case keys generated from the goal (e.g. `alert-grpc-get`); the user can type a Jira key via Other. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py" ${CLAUDE_SESSION_ID} <key>`.
 
-With a key, `plan` is `{dir, prd, tasks, journal, archives, branch, next_task}` and `~/.nflow/<key>/` exists. `prd` is `{status, phase}` or null. Use those paths; `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py <key> [prd|tasks|journal]` prints one of them again.
+With a key, `plan` is `{dir, prd, tasks, journal, archives, branch, next_task}` and `~/.nflow/<key>/` exists. `prd` is `{status, phase}` or null. Use those paths; `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" <key> [prd|tasks|journal]` prints one of them again.
 
 The dir holds one `journal.jsonl` for the key's whole life (tasks, statuses, reviews, decisions, prompts, worktrees), the live `prd.md`, the task files in `tasks/`, and one `prd-p<N>.md` archive per closed phase. `sessions/` holds the records of the sessions working on this key (`leader.json`, `worker.json`, `worker-<workspace>.json`); hooks manage them, never touch them. Archives are history only; a hook blocks edits to them. Format: "Header and phases" in [references/prd-format.md](references/prd-format.md).
 
 If `prd.md` already exists, read it. When the user gave only the key (no new request), continue it from where it stands: do not ask. Ask "refine it, or start over?" only when the user's request differs from what the prd says. Then:
 
 - **Draft** (never approved): edit it in place. Same phase.
-- **Approved**: never overwrite it — a build session built, or is building, against it. A change to its Goal, Scope, Acceptance criteria or Approach starts a new phase. When it has planned tasks, `plans/state.py` has already written the design and plan template tasks of phase `<N+1>`; `next.tasks` shows them. Work them as steps 2 to 8 with `<N+1>`. At the first prd write of step 4, after step 3 settled every task's disposition, close phase `<N>` with `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/archive.py <key> --outcome done|superseded --note "<note>"` (`done` if it was implemented, `superseded` if not). It freezes `prd-p<N>.md` and seals the journal up to the close. It refuses (exit 1, `error[<code>]`) with `error[task_live]` while a task is `in_progress` or `returned` (a build session is still working; tell the user to finish or reset that task first) and with `error[uncovered_commits]` while `tasks/uncovered.py` lists a commit that no task or decision covers (print the list, which is on stdout; tell the user to record those commits first). It prints `{archived, next_phase, tasks, decisions}`; they feed `## Carried over` (step 4).
+- **Approved**: never overwrite it — a build session built, or is building, against it. A change to its Goal, Scope, Acceptance criteria or Approach starts a new phase. When it has planned tasks, `plans/state.py` has already written the design and plan template tasks of phase `<N+1>`; `next.tasks` shows them. Work them as steps 2 to 8 with `<N+1>`. At the first prd write of step 4, after step 3 settled every task's disposition, close phase `<N>` with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/archive.py" <key> --outcome done|superseded --note "<note>"` (`done` if it was implemented, `superseded` if not). It freezes `prd-p<N>.md` and seals the journal up to the close. It refuses (exit 1, `error[<code>]`) with `error[task_live]` while a task is `in_progress` or `returned` (a build session is still working; tell the user to finish or reset that task first) and with `error[uncovered_commits]` while `tasks/uncovered.py` lists a commit that no task or decision covers (print the list, which is on stdout; tell the user to record those commits first). It prints `{archived, next_phase, tasks, decisions}`; they feed `## Carried over` (step 4).
 
 Either way the prd goes back to `Status: draft` until the user approves again.
 
@@ -68,12 +68,12 @@ Template task `P<N>.gather`. Before asking anything:
   - The main session does not use Grep, Glob or shell search on repo code during gather. It may Read a `file:line` an agent reported to confirm a fact before it goes into the prd. A gap after the reports means another Explore agent, launched in parallel with any other gap.
   - Jira, the user's material and files under `~/.nflow/<key>/` are still read by the main session.
   - Do not fan out when a draft prd already settles everything and the user gave no new request, or when the Agent tool is unavailable (then the main session reads the code itself).
-- When `plan.prd.status` is `approved`, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py <key>`. When it prints `"ok": true` (the key has planned tasks), read every task file under `<dir>/tasks/` whose status is not `done` or `dropped`, and note the titles of the `done` ones, including follow-up tasks. Then read the `decision` lines of `<dir>/journal.jsonl` made after approval. The leftover work and those decisions are part of the analysis, whether a build session stopped mid-way elsewhere or the user re-ran brainstorm.
+- When `plan.prd.status` is `approved`, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" <key>`. When it prints `"ok": true` (the key has planned tasks), read every task file under `<dir>/tasks/` whose status is not `done` or `dropped`, and note the titles of the `done` ones, including follow-up tasks. Then read the `decision` lines of `<dir>/journal.jsonl` made after approval. The leftover work and those decisions are part of the analysis, whether a build session stopped mid-way elsewhere or the user re-ran brainstorm.
 
 Note what is still unknown. That list drives step 3. Close the task; the `--note` names the concerns that were scouted:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.gather done --note "<what was read>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.gather done --note "<what was read>"
 ```
 
 ## 3. Clarify with the user
@@ -93,7 +93,7 @@ Template task `P<N>.clarify`. Use AskUserQuestion in rounds of up to 4 questions
 A draft prd that already settles every item above (its `## Open questions` is `None`) leaves nothing open: close this task without asking, and do not ask about preferences the prd already decided. After each round, update your understanding and ask the next round only if gaps remain. The hook records AskUserQuestion answers. When AskUserQuestion is unavailable and the user answers in plain text, record each answer with `decide.py <key> --who user --prompt last --question <q> --chosen <c>`. Close the task:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.clarify done --note "<what was settled>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.clarify done --note "<what was settled>"
 ```
 
 ## 4. Write the draft prd
@@ -117,13 +117,13 @@ When a repo has no workspace line, the header also gets `- Branch: <branch>`. Us
 A hook runs `${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py` on every write to a `prd.md`. If it reports errors, fix them and write again — never hand off a prd the validator rejects. To check by hand:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py --stage design <dir>/prd.md
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" --stage design "<dir>/prd.md"
 ```
 
 Close the task. The gate runs `validate_prd.py --stage design` and refuses while it fails:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.draft done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.draft done
 ```
 
 ## 5. Independent review
@@ -135,17 +135,17 @@ After a FAIL, for each item:
 - Fix it yourself when it is a fact from the code or follows from a recorded decision.
 - Ask the user with AskUserQuestion only about an item you cannot decide.
 
-Then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.draft pending` (one attempt of the loop), rewrite the draft (step 4), set `P<N>.draft` done, and run a new review. Every fix is followed by a new review; never show the user a FAIL whose fix was already applied. After a PASS, close the task first, then print the approval summary (step 6), which ends the turn:
+Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.draft pending` (one attempt of the loop), rewrite the draft (step 4), set `P<N>.draft` done, and run a new review. Every fix is followed by a new review; never show the user a FAIL whose fix was already applied. After a PASS, close the task first, then print the approval summary (step 6), which ends the turn:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.prd-review done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.prd-review done
 ```
 
 The cap of 5 attempts is a guard against an endless loop. At the cap, print only the items still open in a plain message (not AskUserQuestion, so the hook records nothing). Record the user's reply, then close the review with the decision:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who user --prompt last --question <q> --chosen <c> --tasks P<N>.prd-review
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.prd-review done --override D<n> --note <text>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who user --prompt last --question <q> --chosen <c> --tasks P<N>.prd-review
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.prd-review done --override D<n> --note <text>
 ```
 
 ## 6. User approval
@@ -168,7 +168,7 @@ Approve this plan? Reply `approve`, `revise`, or say what to change.
 
 Handle the reply. Record the reply first; the plain-text reply is not recorded by a hook:
 
-- `approve` (or any clear yes): run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who user --prompt last --question "Approve this plan?" --chosen approve`. It prints `{"decision": "D<n>"}`.
+- `approve` (or any clear yes): run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who user --prompt last --question "Approve this plan?" --chosen approve`. It prints `{"decision": "D<n>"}`.
 - A reply that says what to change: record it with `decide.py <key> --who user --prompt last --question "Approve this plan?" --chosen "<the requested change>"`, then run `set_status.py <key> P<N>.draft pending --decision D<n>` (not counted; it also resets `P<N>.prd-review`). Apply the change to the prd (step 4), re-review (step 5), print the summary again.
 - `revise` (or a no) with nothing else: record it the same way (`--chosen revise`) and run `set_status.py <key> P<N>.draft pending --decision D<n>`. Then ask one follow-up AskUserQuestion right away, "What should change?", multiSelect, one option per section (`Approach`, `Scope`, `Acceptance criteria`, `Branches`), each description restating in one line what the prd says now. Then re-open each chosen section as a step 3 round with concrete alternatives to pick from, never "what do you want?". Update the prd, re-review, print the summary again.
 
@@ -177,7 +177,7 @@ If `decide.py --prompt last` is refused with `error[no_prompt]`, ask the user to
 Only the user's explicit approval allows `Status: approved`. After the `approve` decision is recorded, set `Status: approved` and update `Updated:`. The hook now validates in strict mode (no open questions, no placeholders); fix anything it reports. Then close the task (the gate wants `Status: approved`):
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.approve done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.approve done
 ```
 
 ## 7. Plan into tasks
@@ -195,13 +195,13 @@ A task the prd lists as `carried` keeps its id and file; the planner does not re
 The planner writes `T<n>.md` files (`T<next_task>.md`, then up); a hook validates each on write. If the planner reports `BLOCKED` on a prd gap, that is a decision: run `set_status.py <key> P<N>.decompose blocked --note <why>`, ask the user, update the prd, run `set_status.py <key> P<N>.decompose pending`, and re-invoke the planner. When the planner has written the files, close the first task:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.decompose done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.decompose done
 ```
 
 Then dry-run the registration. `register.py` takes no directory flag; it registers the task files of the key's `tasks/` dir that are not registered yet. The dry run prints the same JSON a real run would and writes nothing:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py <key> --dry-run
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py" <key> --dry-run
 ```
 
 When its `unlinked` edges turn tasks the prd does not order into a chain (one task per wave while the tasks touch different files), that is over-chaining. Run `set_status.py <key> P<N>.decompose pending` (one attempt), re-invoke the planner with those edges and the rule that an edge needs a shared file or a named code use, close `P<N>.decompose` again, and repeat the dry run. When the dry run still shows over-chaining and `P<N>.decompose` is at the attempt cap (5), do not set it pending again. Show the remaining `unlinked` edges to the user with AskUserQuestion, options `Register as is` and `Block the step`; the hook records the answer. `Register as is` runs the real registration below and names those edges in the hand-off (step 8), so the user knows the build runs them one at a time. `Block the step` runs `set_status.py <key> P<N>.decompose blocked --note <the edges>` and stops.
@@ -209,8 +209,8 @@ When its `unlinked` edges turn tasks the prd does not order into a chain (one ta
 Then register the tasks:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py <key>
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.register done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py" <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.register done
 ```
 
 `register.py` validates every new task, checks the dependency graph (no cycles, no unknown `After:` targets, no two same-repo tasks changing one file without an `After:` path between them), resolves each task's workspace (without a `## Workspaces` section a workspace is a repo), carries or drops the tasks the prd lists, and journals the registration. It prints `{registered, skipped, carried, dropped, workspaces, waves, unlinked}`: `waves` is the parallel order (a build session runs every task of a wave at once, once the earlier waves are done), `unlinked` maps a task to the `After:` ids it shares no file with, so only code use can justify those edges.
@@ -222,8 +222,8 @@ When `register.py` (or the dry run) refuses (exit 1, `error[invalid_plan]`, one 
 Template task `P<N>.worktrees`. Check the whole `<dir>`, not just the file — build sessions trust that `prd.md` and `tasks/` are the live phase:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py --stage review <dir>/prd.md
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" --stage review "<dir>/prd.md"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" <key>
 ```
 
 The gate must show `ok` with every planned task pending. Fix the live prd, tasks, or file layout and re-run until both pass. Never rewrite archive content to make it pass; if an archive changed, tell the user.
@@ -231,13 +231,13 @@ The gate must show `ok` with every planned task pending. Fix the live prd, tasks
 Then set up the worktrees:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key>
 ```
 
-A hook shows the user what it will do per workspace (create, reuse an existing checkout, or wait for a stacked base) and asks before it runs. If the user declines, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py <key> --decline`: it creates nothing and records the no, so this step counts as done. Tell them to run the command without `--decline` when ready. Otherwise read the JSON lines it prints (`workspace`, `repo`, `branch`, `base`, `worktree`, `action`: `created`, `reused`, `waiting` or `error`). If it exits 1, report the `error[worktree_failed]` lines and do not claim the hand-off is ready. Once the worktrees are recorded (or declined), close the task:
+A hook shows the user what it will do per workspace (create, reuse an existing checkout, or wait for a stacked base) and asks before it runs. If the user declines, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key> --decline`: it creates nothing and records the no, so this step counts as done. Tell them to run the command without `--decline` when ready. Otherwise read the JSON lines it prints (`workspace`, `repo`, `branch`, `base`, `worktree`, `action`: `created`, `reused`, `waiting` or `error`). If it exits 1, report the `error[worktree_failed]` lines and do not claim the hand-off is ready. Once the worktrees are recorded (or declined), close the task:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.worktrees done
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.worktrees done
 ```
 
 Do not start implementation. Tell the user, with one line per workspace. For two or more workspaces:
@@ -246,14 +246,14 @@ Do not start implementation. Tell the user, with one line per workspace. For two
 Plan approved and registered: ~/.nflow/<key>/ (prd phase <N>, <n> tasks, <m> workspaces)
 Waves: T1, T2, T3 → T4 → T5, T6
 Start one session per workspace, each in its own worktree:
-  <workspace> (<branch>): cd <worktree path> && claude   then   /nflow:build <key> <workspace>
+  <workspace> (<branch>): cd "<worktree path>" && claude   then   /nflow:build <key> <workspace>
 Or run /nflow:leader <key> in this session to start and manage them all.
 ```
 
 For a workspace whose `action` is `waiting`, use this line instead (a stacked workspace is created only after its base finishes):
 
 ```
-  <workspace> (<branch>): worktree not created yet, its base <base> must finish first; then run python3 <plugin scripts>/worktree.py <key> and start the session there
+  <workspace> (<branch>): worktree not created yet, its base <base> must finish first; then run python3 "<plugin scripts>/worktree.py" <key> and start the session there
 ```
 
 For one workspace:
@@ -261,7 +261,7 @@ For one workspace:
 ```
 Plan approved and registered: ~/.nflow/<key>/ (prd phase <N>, <n> tasks)
 Waves: T1, T2, T3 → T4 → T5, T6
-Next: cd <worktree path> && claude, then run /nflow:build <key>
+Next: cd "<worktree path>" && claude, then run /nflow:build <key>
 ```
 
 The `Waves:` line is `register.py`'s `waves`, one group per wave joined by `→`. Each session starts in its own worktree; the files carry everything it needs.

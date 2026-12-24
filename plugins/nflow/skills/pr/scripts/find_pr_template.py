@@ -9,11 +9,18 @@ import os
 import subprocess
 import sys
 
+_WINDOWS = os.name == "nt"
+
+
+def shown(path):
+    """On Windows, print paths with '/': Bash drops the backslashes of a copied path."""
+    return path.replace("\\", "/") if _WINDOWS else path
+
 
 def repo_root():
     try:
         result = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                                capture_output=True, text=True, timeout=10)
+                                capture_output=True, text=True, encoding="utf-8", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     if result.returncode != 0:
@@ -45,23 +52,28 @@ def write_file(path):
 
 
 def print_single(path):
-    print("TEMPLATE_FOUND: " + path)
+    print("TEMPLATE_FOUND: " + shown(path))
     print("----- TEMPLATE CONTENT START -----")
     write_file(path)
     print("----- TEMPLATE CONTENT END -----")
 
 
 def print_dir(template_dir):
-    print("TEMPLATE_DIR_FOUND: " + template_dir)
+    print("TEMPLATE_DIR_FOUND: " + shown(template_dir))
     for name in sorted(os.listdir(template_dir)):
         path = os.path.join(template_dir, name)
         if name.endswith(".md") and not name.startswith(".") and os.path.isfile(path):
-            print("----- TEMPLATE: " + path + " -----")
+            print("----- TEMPLATE: " + shown(path) + " -----")
             write_file(path)
     print("----- TEMPLATE DIR END -----")
 
 
 def main():
+    if _WINDOWS:
+        # The ANSI code page of piped output cannot hold every character.
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     root = repo_root()
     if not root:
         print("NOT_A_GIT_REPO")

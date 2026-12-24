@@ -34,7 +34,7 @@ QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 
 def _gh(args):
     """stdout of `gh <args>`; tests patch this so only gh calls are mocked."""
-    done = subprocess.run(["gh", *args], capture_output=True, text=True)
+    done = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise RuntimeError(done.stderr.strip() or f"gh exited {done.returncode}")
     return done.stdout
@@ -68,7 +68,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.json_file:
-            result = json.loads(pathlib.Path(args.json_file).read_text())
+            result = json.loads(pathlib.Path(args.json_file).read_text(encoding="utf-8"))
         else:
             result = fetch()
         key = keys.resolve(identity.me()["session"])

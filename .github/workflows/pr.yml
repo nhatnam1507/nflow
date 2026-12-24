@@ -1,0 +1,36 @@
+name: pr
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # No macOS for now: the Intel runner is slow enough to fail timed tests, and GitHub is short of Apple
+        # silicon machines and cancels jobs after 15 minutes: https://github.com/actions/runner-images/issues/15291
+        # Branch protection on main names these jobs, so change it together with this list.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: scripts
+        run: cd plugins/nflow/scripts && python -m unittest
+      - name: skill scripts
+        if: ${{ !cancelled() }}
+        run: cd plugins/nflow/skills/pr/scripts && python -m unittest
+      - name: evals
+        if: ${{ !cancelled() }}
+        run: cd plugins/nflow/evals && python -m unittest

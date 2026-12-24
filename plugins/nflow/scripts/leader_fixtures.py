@@ -45,7 +45,7 @@ class LeaderBase(unittest.TestCase):
 
     def plan(self, *workspaces, prd=PRD):
         (paths.home() / KEY).mkdir(parents=True, exist_ok=True)
-        (paths.home() / KEY / "prd.md").write_text(prd.replace("@ROOT@", str(self.repo)))
+        (paths.home() / KEY / "prd.md").write_text(prd.replace("@ROOT@", str(self.repo)), encoding="utf-8")
         for n, ws in enumerate(workspaces, 1):
             jf.task(KEY, f"T{n}", workspace=ws)
 
@@ -73,7 +73,7 @@ class LeaderBase(unittest.TestCase):
 
     def popen(self, script, *args, env=None):
         return subprocess.Popen([sys.executable, str(SCRIPTS / script), *args], env={**os.environ, **(env or {})},
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
 
     def run_script(self, script, *args, session="sess-lead", env=None):
         """Run the script to the end; session None leaves CLAUDE_CODE_SESSION_ID unset."""
@@ -82,7 +82,8 @@ class LeaderBase(unittest.TestCase):
             full.pop("CLAUDE_CODE_SESSION_ID", None)
         else:
             full["CLAUDE_CODE_SESSION_ID"] = session
-        return subprocess.run([sys.executable, str(SCRIPTS / script), *args], env=full, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPTS / script), *args], env=full, capture_output=True, text=True,
+                              encoding="utf-8")
 
     def lines(self, r):
         return [json.loads(line) for line in r.stdout.splitlines()]

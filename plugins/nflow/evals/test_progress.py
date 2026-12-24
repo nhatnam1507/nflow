@@ -196,9 +196,9 @@ class ArgsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("b", "a"):
                 (Path(tmp) / name).mkdir()
-                (Path(tmp) / name / "case.yaml").write_text("")
+                (Path(tmp) / name / "case.yaml").write_text("", encoding="utf-8")
             (Path(tmp) / "no-yaml").mkdir()
-            (Path(tmp) / "case.yaml").write_text("")
+            (Path(tmp) / "case.yaml").write_text("", encoding="utf-8")
             self.assertEqual(list_cases(tmp), ["a", "b"])
 
 
@@ -213,7 +213,7 @@ class MainTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("brainstorm-approval", "brainstorm-gather-fanout"):
                 (Path(tmp) / name).mkdir()
-                (Path(tmp) / name / "case.yaml").write_text("")
+                (Path(tmp) / name / "case.yaml").write_text("", encoding="utf-8")
             proc = run_filter(tmp, ("\n".join(SAMPLE) + "\n").encode("utf-8"))
         self.assertEqual(proc.returncode, 0)
         out = proc.stdout.decode("utf-8").splitlines()
@@ -231,7 +231,7 @@ class MainTests(unittest.TestCase):
     def test_filtered_args_drop_the_total(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "a").mkdir()
-            (Path(tmp) / "a" / "case.yaml").write_text("")
+            (Path(tmp) / "a" / "case.yaml").write_text("", encoding="utf-8")
             proc = run_filter(tmp, (run_line("a") + "\n").encode("utf-8"), "--case", "a")
         self.assertEqual(proc.stdout.decode("utf-8"), "[1] " + run_line("a") + "\n")
 

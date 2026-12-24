@@ -66,9 +66,9 @@ def compare(base, new):
 def main(argv):
     if len(argv) != 2:
         sys.exit(__doc__)
-    with open(argv[0]) as f:
+    with open(argv[0], encoding="utf-8") as f:
         base = json.load(f)
-    with open(argv[1]) as f:
+    with open(argv[1], encoding="utf-8") as f:
         new = json.load(f)
     lines, ship = compare(base, new)
     print("\n".join(lines))

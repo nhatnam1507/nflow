@@ -24,7 +24,6 @@ CLI:
       never re-created.
 Exit 0: JSON lines on stdout. Exit 1: error[<code>]: <msg> on stderr (error[worktree_failed], one line per failing workspace, when any action is error; the JSON lines are still printed). Exit 2: usage. Exit 3: bug (error[internal]).
 """
-import json
 import shutil
 from pathlib import Path
 
@@ -113,7 +112,7 @@ def run(key, dry_run=False, decline=False):
     if not journal.has_planned(state):
         raise NflowError("no_tasks", f"no tasks registered for {key}")
     prd = paths.key_dir(key) / "prd.md"
-    repos = validate_task.read_prd_repos(prd.read_text().splitlines() if prd.is_file() else [])
+    repos = validate_task.read_prd_repos(prd.read_text(encoding="utf-8").splitlines() if prd.is_file() else [])
     listed = journal.workspace_list(state)
     by_name = {ws["name"]: ws for ws in listed}
     results = []
@@ -160,7 +159,7 @@ def cli_main(argv):
     if len(args) != 1 or len(flags) > 1 or not flags <= {"--dry-run", "--decline"}:
         raise NflowError("usage", __doc__)
     results = run(args[0], "--dry-run" in flags, "--decline" in flags)
-    lines = "\n".join(json.dumps(r) for r in results)
+    lines = "\n".join(entry.json_line(r) for r in results)
     failed = [r for r in results if r["action"] == "error"]
     if failed:
         raise NflowError("worktree_failed", "\n".join(f"{r['workspace']}: {r['reason']}" for r in failed),

@@ -41,7 +41,8 @@ class Base(unittest.TestCase):
         self.dir = paths.key_dir(KEY)
         self.journal_path = self.dir / "journal.jsonl"
         self.dir.mkdir(parents=True)
-        (self.dir / "prd.md").write_text(f"# {KEY}\n\n- Repo: repo {self.repo}\n\n## Goal\nx\n")  # ties the checkout to repo
+        (self.dir / "prd.md").write_text(f"# {KEY}\n\n- Repo: repo {self.repo}\n\n## Goal\nx\n",
+                                         encoding="utf-8")  # ties the checkout to repo
 
     def planned(self, workspace=DECLARED, task_id="T1"):
         jf.task(KEY, task_id, workspace=workspace)
@@ -55,7 +56,7 @@ class Base(unittest.TestCase):
 
     def run_cli(self, *args):
         return subprocess.run([sys.executable, str(ADD), *args], cwd=self.repo, env={**os.environ},
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
 
 
 class AddTests(Base):
@@ -81,23 +82,23 @@ class AddTests(Base):
         self.planned()
         self.add(title="Tidy up", fixes="T1")
         self.assertEqual(f"# T2 — Tidy up\n- Repo: repo\n- Workspace: W1\n- Fixes: T1\n\n"
-                         f"## Why\n{WHY}\n", (self.dir / "tasks" / "T2.md").read_text())
+                         f"## Why\n{WHY}\n", (self.dir / "tasks" / "T2.md").read_text(encoding="utf-8"))
         self.assertEqual(["T1"], self.events()[-1]["fixes"])
 
     def test_implicit_workspace_has_no_workspace_line(self):
         self.planned(workspace=IMPLICIT)
         self.add(title="Shrink it")
-        text = (self.dir / "tasks" / "T2.md").read_text()
+        text = (self.dir / "tasks" / "T2.md").read_text(encoding="utf-8")
         self.assertEqual(f"# T2 — Shrink it\n- Repo: repo\n- Fixes: -\n\n## Why\n{WHY}\n", text)
         self.assertNotIn("Kind:", text)
 
     def test_not_in_workspace(self):
         self.planned()
         subprocess.run(["git", "-C", str(self.repo), "checkout", "-q", "-b", "feat/other"], check=True)
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, f"^not in a workspace of {KEY}$"):
             self.add()
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
         out = self.run_cli(KEY, "--title", "t", "--why", "w")
         self.assertEqual((1, "", f"error[no_workspace]: not in a workspace of {KEY}\n"),
@@ -106,23 +107,23 @@ class AddTests(Base):
     def test_bad_args(self):
         self.planned()
         jf.task(KEY, "T2", kind="followup")
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         for name, args in (("empty title", {"title": " "}),
                            ("empty why", {"why": ""}), ("unknown fixes", {"fixes": "T9"}),
                            ("followup in fixes", {"fixes": "T2"}), ("bad fixes", {"fixes": "T1,"})):
             with self.subTest(name):
                 with self.assertRaises(ValueError):
                     self.add(**args)
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
 
     def test_kind_option_is_a_usage_error(self):
         self.planned()
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         out = self.run_cli(KEY, "--kind", "fix", "--title", "t", "--why", "w")
         self.assertEqual((2, ""), (out.returncode, out.stdout))
         self.assertTrue(out.stderr.startswith("error[usage]: "), out.stderr)
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
 
     def test_two_calls_two_numbers(self):
@@ -134,11 +135,11 @@ class AddTests(Base):
     def test_orphan_task_file_is_reported(self):
         self.planned()
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T2.md").write_text("orphan")
-        before = self.journal_path.read_text()
+        (self.dir / "tasks" / "T2.md").write_text("orphan", encoding="utf-8")
+        before = self.journal_path.read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "T2.md exists"):
             self.add()
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         out = self.run_cli(KEY, "--title", "t", "--why", "w")
         self.assertEqual((1, ""), (out.returncode, out.stdout))
         self.assertEqual(["error[io_failed]: tasks/T2.md exists with no journal event",
@@ -164,7 +165,7 @@ class AddTests(Base):
         self.assertIn("Exit 0: JSON on stdout. Exit 1: error[<code>]: <msg> on stderr. Exit 2: usage. "
                       "Exit 3: bug (error[internal]).", add_mod.__doc__)
         self.assertNotIn("Errors print 'error:", add_mod.__doc__)
-        source = ADD.read_text()
+        source = ADD.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.cli(cli_main)", source)
 
@@ -178,10 +179,10 @@ class EvidenceTests(Base):
 
     def test_unknown_commit(self):
         self.planned()
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "^unknown commit nope$"):
             self.add(evidence="nope")
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
         out = self.run_cli(KEY, "--title", "t", "--why", "w", "--evidence", "nope")
         self.assertEqual((1, "", "error[unknown_commit]: unknown commit nope\n"),
@@ -192,9 +193,9 @@ class EvidenceTests(Base):
         self.planned(task_id="T2")
         self.planned(workspace={**DECLARED, "name": "W2", "branch": "feat/KEY-1-y"}, task_id="T3")
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T1.md").write_text(task_file(["repo:src/a.py"]))
-        (self.dir / "tasks" / "T2.md").write_text(task_file(["src/b.py"]))
-        (self.dir / "tasks" / "T3.md").write_text(task_file(["src/a.py"]))
+        (self.dir / "tasks" / "T1.md").write_text(task_file(["repo:src/a.py"]), encoding="utf-8")
+        (self.dir / "tasks" / "T2.md").write_text(task_file(["src/b.py"]), encoding="utf-8")
+        (self.dir / "tasks" / "T3.md").write_text(task_file(["src/a.py"]), encoding="utf-8")
         sha = commit(self.repo, "src/a.py", "other.txt")
         self.add(evidence=sha)
         self.assertEqual(["T1"], self.events()[-1]["fixes"])
@@ -226,25 +227,25 @@ class WorkspaceTests(Base):
         self.assertEqual(W2, event["workspace"])
         self.assertEqual("followup", event["kind"])
         self.assertEqual(set(plain), set(event))
-        self.assertIn("- Workspace: W2\n", (self.dir / "tasks" / "T4.md").read_text())
+        self.assertIn("- Workspace: W2\n", (self.dir / "tasks" / "T4.md").read_text(encoding="utf-8"))
 
     def test_unknown_workspace(self):
         self.planned()
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "^unknown workspace W9; workspaces: W1$"):
             self.add(workspace="W9", cwd=self.outside)
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
 
     def test_removed_workspace_is_refused(self):
         self.planned(workspace=GONE)
         jf.status(KEY, "T1", "done")
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         out = self.run_cli(KEY, "--workspace", "W3", "--title", "t", "--why", "w")
         self.assertEqual((1, ""), (out.returncode, out.stdout))
         self.assertEqual([f"error[workspace_removed]: workspace W3 of {KEY} was removed (no worktree, no branch)",
                           f"hint: new work needs a new phase: /nflow:brainstorm {KEY}"], out.stderr.splitlines())
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
 
     def test_removed_needs_every_condition(self):
@@ -267,10 +268,10 @@ class WorkspaceTests(Base):
         self.worktree(DECLARED, self.repo)
         self.add(workspace="W1", evidence=sha[:7], cwd=self.outside)
         self.assertEqual(sha, self.events()[-1]["evidence"])
-        before = self.journal_path.read_text()
+        before = self.journal_path.read_text(encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "^unknown commit nope$"):
             self.add(workspace="W1", evidence="nope", cwd=self.outside)
-        self.assertEqual(before, self.journal_path.read_text())
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

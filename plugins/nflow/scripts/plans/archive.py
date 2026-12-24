@@ -48,7 +48,7 @@ def close(key, d, outcome, note, unrecorded):
     prd = d / "prd.md"
     if not prd.is_file():
         raise NflowError("prd_missing", f"{prd} not found")
-    text = prd.read_text()
+    text = prd.read_text(encoding="utf-8")
     if not frontmatter.is_approved(text):
         raise NflowError("not_approved", "prd.md is not approved; only approved prds are archived")
     n = frontmatter.plan_phase(text)

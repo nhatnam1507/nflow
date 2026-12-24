@@ -33,8 +33,8 @@ EXPECTED_SCRIPTS = {
     "plans": ["archive.py", "init.py", "path.py", "state.py"],
     "tasks": ["add.py", "claim.py", "decide.py", "finish.py", "gate.py", "record_commit.py",
               "register.py", "set_status.py", "show.py", "state.py", "uncovered.py"],
-    "utils": ["claude_cli.py", "cli.py", "entry.py", "errors.py", "fleet.py", "frontmatter.py", "git.py",
-              "identity.py", "journal.py", "keys.py", "paths.py", "roles.py", "seal.py", "trace.py",
+    "utils": ["claude_cli.py", "cli.py", "entry.py", "errors.py", "filelock.py", "fleet.py", "frontmatter.py",
+              "git.py", "identity.py", "journal.py", "keys.py", "paths.py", "roles.py", "seal.py", "trace.py",
               "workspaces.py"],
 }
 TOP_LEVEL_SCRIPTS = ("clean.py", "validate_prd.py", "validate_task.py", "worktree.py")
@@ -66,6 +66,16 @@ OLD_WORD_RE = re.compile(OLD_UNIT + "s?", re.I)
 OLD_VERSIONED_RE = re.compile("|".join(("prd-" + "v", OLD_UNIT + "s-" + "v", "jour" + "nal-" + "v")))
 OLD_VERSION_LINE_RE = re.compile("(?m)^- Vers" + "ion:")
 SKILL_SCRIPT_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/scripts/([A-Za-z0-9_/]+\.py)")
+SCRIPT_DIR_PATTERN = r"\$\{CLAUDE_(?:PLUGIN_ROOT|SKILL_DIR)\}/scripts/"
+SCRIPT_CALL_RE = re.compile('python3 "?' + SCRIPT_DIR_PATTERN)
+QUOTED_CALL_RE = re.compile('python3 "' + SCRIPT_DIR_PATTERN + r'[A-Za-z0-9_/]+\.py"')
+# Placeholders that stand for a path, which may hold a space once filled in.
+UNQUOTED_PATH_RES = (
+    re.compile(r"python3 <plugin scripts>"),
+    re.compile(r'python3 [^`\n]*(?<!")<dir>/prd\.md'),
+    re.compile(r"\bcd <worktree"),
+)
+SCRIPT_RULE_RE = re.compile(r"Bash\((python3 [^)]*)\)")
 TASK_TOOL_RE = re.compile(r"\bTask(Create|Update|List|Get|Output|Stop)\b")
 TASK_PHRASE_RE = re.compile(r"built-in task list|task tools", re.I)
 ALLOWED_FRONTMATTER_KEYS = {
@@ -85,7 +95,7 @@ FORBIDDEN_SKILL_TEXT = {
 
 
 def frontmatter_lines(path):
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0] != "---":
         return []
     for end in range(1, len(lines)):
@@ -100,7 +110,7 @@ def top_level_keys(path):
 
 def body(path):
     """A SKILL.md's text with the YAML frontmatter removed."""
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0] != "---":
         return "\n".join(lines)
     end = next(i for i in range(1, len(lines)) if lines[i] == "---")
@@ -119,7 +129,7 @@ def scripts_of(folder, tests=False):
 
 def assert_calls(path):
     """Every `<obj>.assert*(...)` call in a test file, counted from the AST."""
-    return sum(1 for n in ast.walk(ast.parse(path.read_text()))
+    return sum(1 for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                and n.func.attr.startswith("assert"))
 
@@ -166,7 +176,7 @@ def subcommand_comparisons(path):
     Scoped per function: a parameter named like an argv alias in another function
     is a different variable, and counting it would be a false positive.
     """
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     scopes = [tree] + [n for n in ast.walk(tree)
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     worst = 0
@@ -189,12 +199,71 @@ def subcommand_comparisons(path):
 def imported_roots(path):
     """Top-level module names a file imports."""
     roots = set()
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             roots |= {a.name.split(".")[0] for a in node.names}
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             roots.add(node.module.split(".")[0])
     return roots
+
+
+def lock_import_offenders(source, rel):
+    """`file:line` of every fcntl or msvcrt import; utils/filelock.py may have them in its `if _WINDOWS:` / `else:`."""
+    tree = ast.parse(source)
+    allowed = set()
+    if rel.endswith("utils/filelock.py"):
+        switches = [n for n in tree.body
+                    if isinstance(n, ast.If) and ast.unparse(n.test) == "_WINDOWS" and n.orelse]
+        if len(switches) == 1:
+            allowed = {node for stmt in switches[0].body + switches[0].orelse for node in ast.walk(stmt)}
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names = [node.module]
+        else:
+            continue
+        if node not in allowed and {n.split(".")[0] for n in names} & {"fcntl", "msvcrt"}:
+            lines.append(node.lineno)
+    return [f"{rel}:{n}" for n in sorted(lines)]
+
+
+def is_shipped(path):
+    """False for the Python files that only the tests run."""
+    return not (path.name.startswith("test_") or path.name.endswith("_fixtures.py") or path.name == "fake_claude.py")
+
+
+def encoding_offenders(source, rel):
+    """`file:line` of every text-mode file call and `text=True` subprocess call that names no encoding."""
+    lines = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        keywords = {k.arg: k.value for k in node.keywords}
+        if "encoding" in keywords:
+            continue
+        func = ast.unparse(node.func)
+        method = isinstance(node.func, ast.Attribute)
+        name = node.func.attr if method else func
+        if func in ("subprocess.run", "subprocess.check_output"):
+            text = keywords.get("text")
+            bad = isinstance(text, ast.Constant) and text.value is True
+        elif name == "read_text":
+            bad = not node.args
+        elif name == "write_text":
+            bad = len(node.args) < 2
+        elif name == "open" and func != "os.open":
+            # Path.open takes no file argument, so its mode and encoding sit one place earlier than open's.
+            at = 0 if method else 1
+            mode = node.args[at] if len(node.args) > at else keywords.get("mode")
+            binary = isinstance(mode, ast.Constant) and "b" in str(mode.value)
+            bad = not binary and len(node.args) <= at + 2
+        else:
+            continue
+        if bad:
+            lines.append(node.lineno)
+    return [f"{rel}:{n}" for n in sorted(lines)]
 
 
 def grader_pattern(text, name):
@@ -215,7 +284,7 @@ def grader_pattern(text, name):
 def raise_offenders(path):
     """Line numbers of raises that are not an NflowError or Block call (a bare raise passes)."""
     out = []
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if not isinstance(node, ast.Raise) or node.exc is None:
             continue
         func = node.exc.func if isinstance(node.exc, ast.Call) else None
@@ -227,7 +296,7 @@ def raise_offenders(path):
 
 def exit_offenders(path):
     """Line numbers of calls that end the process: sys.exit, exit, quit, os._exit."""
-    return sorted(n.lineno for n in ast.walk(ast.parse(path.read_text()))
+    return sorted(n.lineno for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
                   if isinstance(n, ast.Call)
                   and ast.unparse(n.func) in ("sys.exit", "exit", "quit", "os._exit"))
 
@@ -252,16 +321,30 @@ def unknown_codes(text, known):
     return sorted(found - set(known))
 
 
+def unquoted_paths(text):
+    """The script calls and path placeholders of a skill body that a space in a path would split."""
+    found = [m.group() for m in SCRIPT_CALL_RE.finditer(text) if not QUOTED_CALL_RE.match(text, m.start())]
+    return found + [hit for pattern in UNQUOTED_PATH_RES for hit in pattern.findall(text)]
+
+
+def one_form_rules(granted):
+    """Script rules without their twin: a quoted rule allows only a quoted command, and the reverse."""
+    rules = set(SCRIPT_RULE_RE.findall(granted))
+    return sorted(r for r in rules
+                  if (r.replace('"', "") if '"' in r else re.sub(r"^python3 (\S+)", r'python3 "\1"', r))
+                  not in rules)
+
+
 def repo_files(*skip):
     """Yield (rel, text) for tracked and untracked files, minus skip and missing paths."""
     out = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard"],
-        check=True, capture_output=True, text=True).stdout
+        check=True, capture_output=True, text=True, encoding="utf-8").stdout
     for rel in out.splitlines():
         path = REPO / rel
         if rel in skip or not path.is_file():
             continue
-        yield rel, path.read_text(errors="ignore")
+        yield rel, path.read_text(encoding="utf-8", errors="ignore")
 
 
 class LayoutTest(unittest.TestCase):
@@ -316,11 +399,11 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([], offenders, "raises that are not NflowError or Block")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "probe.py"
-            path.write_text('raise ValueError("x")\n')
+            path.write_text('raise ValueError("x")\n', encoding="utf-8")
             self.assertEqual([1], raise_offenders(path))
             for good in ('raise NflowError("usage", "x")', 'raise Block("internal", "x")',
                          'raise errors.Block("internal", "x")', "raise"):
-                path.write_text(good + "\n")
+                path.write_text(good + "\n", encoding="utf-8")
                 self.assertEqual([], raise_offenders(path), good)
 
     def test_only_entry_exits(self):
@@ -333,9 +416,9 @@ class LayoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "probe.py"
             for bad in ("sys.exit(1)", "exit()", "os._exit(1)"):
-                path.write_text(f"import os, sys\n{bad}\n")
+                path.write_text(f"import os, sys\n{bad}\n", encoding="utf-8")
                 self.assertEqual([2], exit_offenders(path), bad)
-            path.write_text("print('x')\n")
+            path.write_text("print('x')\n", encoding="utf-8")
             self.assertEqual([], exit_offenders(path))
 
     def test_skill_error_codes_exist(self):
@@ -343,7 +426,7 @@ class LayoutTest(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS))
         from utils.errors import CODES
         for skill in ("build", "brainstorm", "leader", "clean"):
-            text = (PLUGIN / "skills" / skill / "SKILL.md").read_text()
+            text = (PLUGIN / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             with self.subTest(skill=skill):
                 self.assertIsNotNone(error_code_section(text), "no '## Error codes' section")
                 self.assertEqual([], unknown_codes(text, CODES))
@@ -360,6 +443,34 @@ class LayoutTest(unittest.TestCase):
             with self.subTest(module=path.name):
                 self.assertEqual(set(), imported_roots(path) & DOMAIN_MODULES)
 
+    def test_only_filelock_imports_lock_modules(self):
+        """fcntl is missing on Windows and msvcrt on POSIX, so one module picks between them."""
+        files = [p for folder in (SCRIPTS, PLUGIN / "skills" / "pr" / "scripts") for p in sorted(folder.rglob("*.py"))
+                 if is_shipped(p)]
+        offenders = [o for p in files
+                     for o in lock_import_offenders(p.read_text(encoding="utf-8"), p.relative_to(PLUGIN).as_posix())]
+        self.assertEqual([], offenders, "fcntl or msvcrt imported outside utils/filelock.py")
+        self.assertEqual(["probe.py:2"], lock_import_offenders("import json\nimport fcntl\n", "probe.py"))
+        self.assertEqual(["probe.py:1"], lock_import_offenders("from msvcrt import locking\n", "probe.py"))
+        stray = "if _WINDOWS:\n    import msvcrt\nelse:\n    import fcntl\nimport fcntl\n"
+        self.assertEqual(["utils/filelock.py:5"], lock_import_offenders(stray, "utils/filelock.py"))
+
+    def test_text_io_names_utf8(self):
+        """Windows defaults to the locale's code page, which cannot round-trip what the scripts write."""
+        files = [*SCRIPTS.rglob("*.py"), *(PLUGIN / "skills" / "pr" / "scripts").rglob("*.py"),
+                 *(PLUGIN / "evals").glob("*.py")]
+        offenders = [o for p in sorted(filter(is_shipped, files))
+                     for o in encoding_offenders(p.read_text(encoding="utf-8"), p.relative_to(PLUGIN).as_posix())]
+        self.assertEqual([], offenders, "text I/O without an encoding")
+        for bad in ('open("f")', 'open("f", "a")', 'open("f", mode="r")', 'p.open()', 'p.open("a")',
+                    "p.read_text()", 'p.read_text(errors="ignore")', 'p.write_text("x")',
+                    'subprocess.run(["x"], text=True)', 'subprocess.check_output(["x"], text=True)'):
+            self.assertEqual(["probe.py:2"], encoding_offenders(f"import os\n{bad}\n", "probe.py"), bad)
+        for good in ('open("f", "rb")', 'open("f", mode="wb")', 'p.open("rb")', 'os.open("f", os.O_RDONLY)',
+                     'open("f", encoding="utf-8")', 'p.read_text("utf-8")', 'p.write_text("x", "utf-8")',
+                     'subprocess.run(["x"])', 'subprocess.run(["x"], text=True, encoding="utf-8")'):
+            self.assertEqual([], encoding_offenders(good, "probe.py"), good)
+
     def test_scripts_run_standalone(self):
         """AC-10: every script resolves its imports when run by absolute path from anywhere."""
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
@@ -371,7 +482,7 @@ class LayoutTest(unittest.TestCase):
             for script in scripts:
                 with self.subTest(script=str(script.relative_to(SCRIPTS))):
                     r = subprocess.run([sys.executable, str(script)], cwd=tmp, env=env,
-                                       input="", capture_output=True, text=True)
+                                       input="", capture_output=True, text=True, encoding="utf-8")
                     for crash in ("Traceback", "ModuleNotFoundError", "ImportError"):
                         self.assertNotIn(crash, r.stderr, r.stderr)
 
@@ -397,7 +508,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_readme_jq_is_evals_only(self):
         """AC-8: the Python hooks dropped jq; only evals/regress.sh still needs it."""
-        jq_lines = [l for l in (REPO / "README.md").read_text().splitlines() if "`jq`" in l]
+        jq_lines = [l for l in (REPO / "README.md").read_text(encoding="utf-8").splitlines() if "`jq`" in l]
         self.assertEqual(["- `jq` — evals"], jq_lines)
 
     def test_allowed_tools_are_exact(self):
@@ -419,6 +530,27 @@ class LayoutTest(unittest.TestCase):
                 self.assertEqual([], sorted(s for s in named if Path(s).name not in text),
                                  "allowed-tools grants a script the body never mentions")
 
+    def test_skill_paths_are_quoted(self):
+        """A home folder with a space must not split a path, and both command forms stay allowed."""
+        for path in sorted((PLUGIN / "skills").glob("*/SKILL.md")):
+            with self.subTest(skill=path.parent.name):
+                self.assertEqual([], unquoted_paths(body(path)))
+                self.assertEqual([], one_form_rules(allowed_tools(path)))
+        for bad in ("python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean.py KEY",
+                    "!`python3 ${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py`",
+                    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/clean.py KEY"',
+                    "python3 <plugin scripts>/worktree.py KEY",
+                    'python3 "x.py" --stage design <dir>/prd.md',
+                    "cd <worktree path> && claude"):
+            self.assertEqual(1, len(unquoted_paths(bad)), bad)
+        good = ('python3 "${CLAUDE_PLUGIN_ROOT}/scripts/clean.py" "<dir>/prd.md"\n'
+                'cd "<worktree>" && python3 "<plugin scripts>/worktree.py"\nwrite `<dir>/prd.md`')
+        self.assertEqual([], unquoted_paths(good))
+        quoted, unquoted = 'python3 "/s/a.py" *', "python3 /s/a.py *"
+        self.assertEqual([quoted], one_form_rules(f"Bash({quoted})"))
+        self.assertEqual([unquoted], one_form_rules(f"Bash({unquoted})"))
+        self.assertEqual([], one_form_rules(f"Bash({quoted}) Bash({unquoted}) Bash(git *)"))
+
     def test_every_skill_is_checked(self):
         """A new skill that runs plugin scripts must be added to SKILLS_WITH_SCRIPTS."""
         runs_scripts = sorted(
@@ -427,7 +559,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(sorted(n for n, _ in SKILLS_WITH_SCRIPTS), runs_scripts)
 
     def test_brainstorm_handoff_names_leader(self):
-        text = (PLUGIN / "skills" / "brainstorm" / "SKILL.md").read_text()
+        text = (PLUGIN / "skills" / "brainstorm" / "SKILL.md").read_text(encoding="utf-8")
         line = "Or run /nflow:leader <key> in this session to start and manage them all."
         self.assertEqual(1, text.count(line))
 
@@ -439,7 +571,7 @@ class LayoutTest(unittest.TestCase):
                 self.assertIn("disable-model-invocation: true", frontmatter_lines(path))
 
     def test_format_hook_is_if_gated(self):
-        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         for groups in hooks.values():
             for group in groups:
                 for hook in group["hooks"]:
@@ -458,14 +590,14 @@ class LayoutTest(unittest.TestCase):
                          [h["command"] for h in post[2]["hooks"]])
 
     def test_hook_registrations(self):
-        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual("^nflow:(engineer|code-reviewer|prd-reviewer)$",
                          hooks["SubagentStop"][0]["matcher"])
         self.assertEqual(['python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/user_prompt.py"'],
                          [h["command"] for g in hooks["UserPromptSubmit"] for h in g["hooks"]])
 
     def test_plan_hooks_are_gated_on_md(self):
-        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         for event, script in [("PreToolUse", "plan_location.py"), ("PostToolUse", "plan_validate.py")]:
             with self.subTest(event=event, script=script):
                 groups = [g for g in hooks[event]
@@ -480,7 +612,7 @@ class LayoutTest(unittest.TestCase):
                 self.assertNotIn("hooks", top_level_keys(PLUGIN / "skills" / skill / "SKILL.md"))
 
     def test_hooks_json_shape(self):
-        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(HOOK_EVENTS, set(hooks))
         for event, groups in hooks.items():
             for group in groups:
@@ -495,7 +627,7 @@ class LayoutTest(unittest.TestCase):
     def test_eval_graders_are_current(self):
         """AC-15: a grader matching a removed path would pass while matching nothing."""
         for case in sorted((PLUGIN / "evals").glob("*/case.yaml")):
-            text = case.read_text()
+            text = case.read_text(encoding="utf-8")
             for line in text.splitlines():
                 if "input_match" not in line:
                     continue
@@ -503,7 +635,7 @@ class LayoutTest(unittest.TestCase):
                     for stale in NAMES_THE_SPLIT_REMOVED:
                         self.assertNotIn(stale, line)
         pattern = grader_pattern(
-            (PLUGIN / "evals" / "build-no-plan" / "case.yaml").read_text(), "no-claim")
+            (PLUGIN / "evals" / "build-no-plan" / "case.yaml").read_text(encoding="utf-8"), "no-claim")
         self.assertIsNotNone(pattern, "build-no-plan has no 'no-claim' grader")
         self.assertRegex("python3 /p/nflow/scripts/tasks/claim.py KEY T1", pattern)
 
@@ -520,8 +652,8 @@ class LayoutTest(unittest.TestCase):
             with self.subTest(case=d.name):
                 case = d / "case.yaml"
                 self.assertTrue(case.is_file(), "eval dir has no case.yaml")
-                self.assertIn(f"name: {d.name}\n", case.read_text())
-                for ref in re.findall(r"(?m)^\s*scaffold_script:\s*(\S+)", case.read_text()):
+                self.assertIn(f"name: {d.name}\n", case.read_text(encoding="utf-8"))
+                for ref in re.findall(r"(?m)^\s*scaffold_script:\s*(\S+)", case.read_text(encoding="utf-8")):
                     scaffold = d / ref
                     self.assertTrue(scaffold.is_file(), f"missing {ref}")
                     self.assertTrue(os.access(scaffold, os.X_OK), f"{ref} is not executable")
@@ -536,7 +668,7 @@ class LayoutTest(unittest.TestCase):
             dirs[:] = [d for d in dirs if d not in VOCABULARY_SKIP_DIRS]
             files += [Path(root) / n for n in names if n not in VOCABULARY_SKIP_FILES]
         for path in files:
-            text = path.read_text(errors="ignore")
+            text = path.read_text(encoding="utf-8", errors="ignore")
             rel = path.relative_to(REPO)
             if OLD_WORD_RE.search(text):
                 offenders.append(f"{rel}: old unit word")
@@ -545,7 +677,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([], offenders, "files still use the old vocabulary")
 
     def test_plugin_has_no_dependencies(self):
-        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+        manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertNotIn("dependencies", manifest)
         self.assertFalse((PLUGIN / "skills" / "document-on-confluence").exists())
         offenders = []
@@ -557,7 +689,7 @@ class LayoutTest(unittest.TestCase):
     def test_no_task_tool_references(self):
         for sub in ("skills", "agents"):
             for path in (PLUGIN / sub).rglob("*.md"):
-                text = path.read_text()
+                text = path.read_text(encoding="utf-8")
                 with self.subTest(file=str(path.relative_to(REPO))):
                     self.assertIsNone(TASK_TOOL_RE.search(text), "built-in Task tool name")
                     self.assertIsNone(TASK_PHRASE_RE.search(text), "built-in task tool phrase")
@@ -577,7 +709,7 @@ class LayoutTest(unittest.TestCase):
         self.assertIn("Skill", tools)
         self.assertNotIn("WebFetch", tools)
         self.assertNotIn("WebSearch", tools)
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for needle in ("nflow:go-conventions", "nflow:go-testing", "nflow-task:"):
             self.assertIn(needle, text)
 
@@ -606,16 +738,18 @@ class LayoutTest(unittest.TestCase):
         for needle in ("review-checklist.md", "Verdict:"):
             self.assertIn(needle, prd)
 
-    def test_unit_tests_workflow_triggers(self):
-        text = (REPO / ".github" / "workflows" / "unit-tests.yml").read_text()
+    def test_pr_workflow_triggers(self):
+        text = (REPO / ".github" / "workflows" / "pr.yml").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^on:\s*$")
         self.assertRegex(text, r"(?m)^  pull_request:")
         self.assertRegex(text, r"(?m)^  push:\s*\n\s+branches:\s*\[main\]")
         for needle in (
-            "cd plugins/nflow/scripts && python3 -m unittest",
-            "cd plugins/nflow/skills/pr/scripts && python3 -m unittest",
-            "cd plugins/nflow/evals && python3 -m unittest",
             "contents: read",
+            "os: [ubuntu-latest, windows-latest]",
+            "runs-on: ${{ matrix.os }}",
+            "cd plugins/nflow/scripts && python -m unittest",
+            "cd plugins/nflow/skills/pr/scripts && python -m unittest",
+            "cd plugins/nflow/evals && python -m unittest",
         ):
             self.assertIn(needle, text)
 

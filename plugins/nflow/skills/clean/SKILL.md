@@ -7,7 +7,7 @@ description: >
 compatibility: Designed for Claude Code 2.1.327 or later (uses claude stop and claude rm). Needs python3 and git; the key comes from the brainstorm skill of the same plugin.
 argument-hint: "<key>"
 disable-model-invocation: true
-allowed-tools: Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean.py *)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/clean.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean.py *)
 ---
 
 # Clean — remove workers, worktrees and branches of a finished ticket
@@ -20,7 +20,7 @@ The key (usually the Jira ticket, e.g. `PROJ-123`) is the first argument. Do not
 
 1. Run the script. Add `--dry-run` only when the user asks for a dry run; it changes nothing and reports `stop`, `remove` and `delete` instead of `stopped`, `removed` and `deleted`.
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean.py <key>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/clean.py" <key>
    ```
 2. It prints one JSON line per workspace. Print one line for each: workspace, worker, worktree, branch and the reason when there is one.
 3. On `error[clean_incomplete]` the lines are still printed. List each kept workspace with its `reason` and, by its `code`, what to do:

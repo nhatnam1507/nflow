@@ -4,13 +4,14 @@ from pathlib import Path
 
 
 def git(cwd, *args):
-    out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, timeout=10)
+    out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, encoding="utf-8", timeout=10)
     return out.stdout.strip() if out.returncode == 0 else None
 
 
 def run(cwd, *args, input=None):
     """The CompletedProcess of `git -C cwd args`; a non-zero exit does not raise and output is not stripped."""
-    return subprocess.run(["git", "-C", str(cwd), *args], input=input, capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(cwd), *args], input=input, capture_output=True, text=True,
+                          encoding="utf-8")
 
 
 def toplevel(cwd):

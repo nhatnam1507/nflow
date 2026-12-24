@@ -43,7 +43,8 @@ class Runner(Base):
         full.update(env or {})
         stdin = json.dumps(payload) if raw is None else raw
         r = subprocess.run([sys.executable, str(HOOKS / "subagent_lifecycle.py")],
-                           input=stdin, capture_output=True, text=True, env=full)
+                           input=stdin, capture_output=True, text=True,
+                           encoding="utf-8", env=full)
         self.assertEqual((r.returncode, r.stdout), expect)
         if expect[0] == 0:
             self.assertEqual(r.stderr, "")
@@ -51,7 +52,7 @@ class Runner(Base):
 
     def errors_lines(self):
         path = Path(os.environ["NFLOW_HOME"]) / "errors.jsonl"
-        return path.read_text().splitlines() if path.exists() else []
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
     def payload(self, message, agent=ENGINEER, cwd="/tmp/wt"):
         return {"hook_event_name": "SubagentStop", "agent_type": agent, "agent_id": "ag-1",
@@ -113,7 +114,7 @@ class Lifecycle(Runner):
         from hooks import subagent_lifecycle
         self.assertIn("An unexpected failure exits 1 with one stderr line.", subagent_lifecycle.__doc__)
         self.assertNotIn("exits 0 silently", subagent_lifecycle.__doc__)
-        source = (HOOKS / "subagent_lifecycle.py").read_text()
+        source = (HOOKS / "subagent_lifecycle.py").read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.hook(handle)", source)
 
@@ -137,11 +138,11 @@ class Lifecycle(Runner):
         needle = "sl" + "ice"
         for name in ("subagent_lifecycle.py", "test_subagent_lifecycle.py"):
             with self.subTest(name=name):
-                self.assertNotIn(needle, (HOOKS / name).read_text().lower())
+                self.assertNotIn(needle, (HOOKS / name).read_text(encoding="utf-8").lower())
 
     def test_hooks_json_matcher(self):
         path = Path(__file__).resolve().parents[2] / "hooks" / "hooks.json"
-        block = json.loads(path.read_text())["hooks"]["SubagentStop"][0]
+        block = json.loads(path.read_text(encoding="utf-8"))["hooks"]["SubagentStop"][0]
         self.assertEqual(block["matcher"], "^nflow:(engineer|code-reviewer|prd-reviewer)$")
         self.assertEqual(block["hooks"][0]["command"],
                          'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/subagent_lifecycle.py"')
@@ -165,14 +166,14 @@ class EngineerLifecycle(Runner):
 
     def changes_task(self):
         self.write("prd.md", prd_text())
-        (self.dir / "tasks" / "T1.md").write_text(CHANGES_TASK)
+        (self.dir / "tasks" / "T1.md").write_text(CHANGES_TASK, encoding="utf-8")
 
     def git_checkout(self, *files):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         for name in files:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("x\n")
+            path.write_text("x\n", encoding="utf-8")
         return self.root
 
     def test_report_status_takes_the_last_status_line(self):
@@ -274,7 +275,7 @@ class EngineerLifecycle(Runner):
         self.assertEqual(self.journal_bytes(), before)
 
     def test_uses_git_toplevel(self):
-        source = (HOOKS / "subagent_lifecycle.py").read_text()
+        source = (HOOKS / "subagent_lifecycle.py").read_text(encoding="utf-8")
         self.assertIn("git.toplevel", source.replace("gitutil", "git"))
         self.assertNotIn("--show-toplevel", source)
 
@@ -296,7 +297,7 @@ class EngineerLifecycle(Runner):
                 {"type": "tool_use", "name": "SubagentHandback",
                  "input": {"message": f"OK\nnflow-task: {KEY}#T1"}}]}},
         ]
-        transcript.write_text("".join(json.dumps(e) + "\n" for e in lines))
+        transcript.write_text("".join(json.dumps(e) + "\n" for e in lines), encoding="utf-8")
         payload = self.stop_payload()
         del payload["last_assistant_message"]
         payload["agent_transcript_path"] = str(transcript)
@@ -312,17 +313,17 @@ class EngineerLifecycle(Runner):
         handback = {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "SubagentHandback",
              "input": {"message": f"OK\nnflow-task: {KEY}#T1"}}]}}
-        transcript.write_text(json.dumps(commentary) + "\n")
+        transcript.write_text(json.dumps(commentary) + "\n", encoding="utf-8")
         payload = self.stop_payload()
         del payload["last_assistant_message"]
         payload["agent_transcript_path"] = str(transcript)
         full = {k: v for k, v in os.environ.items() if not k.startswith("NFLOW_") or k == "NFLOW_HOME"}
         proc = subprocess.Popen([sys.executable, str(HOOKS / "subagent_lifecycle.py")],
-                                stdin=subprocess.PIPE, text=True, env=full)
+                                stdin=subprocess.PIPE, text=True, encoding="utf-8", env=full)
         proc.stdin.write(json.dumps(payload))
         proc.stdin.close()
         time.sleep(0.5)
-        with open(transcript, "a") as f:
+        with open(transcript, "a", encoding="utf-8") as f:
             f.write(json.dumps(handback) + "\n")
         self.assertEqual(proc.wait(timeout=10), 0)
         self.assertEqual(self.status(), "returned")
@@ -331,7 +332,7 @@ class EngineerLifecycle(Runner):
         transcript = Path(os.environ["NFLOW_HOME"]) / "agent.jsonl"
         text = {"type": "assistant", "message": {"content": [
             {"type": "text", "text": f"OK\nnflow-task: {KEY}#T1"}]}}
-        transcript.write_text(json.dumps(text) + "\n")
+        transcript.write_text(json.dumps(text) + "\n", encoding="utf-8")
         payload = self.stop_payload()
         del payload["last_assistant_message"]
         payload["agent_transcript_path"] = str(transcript)

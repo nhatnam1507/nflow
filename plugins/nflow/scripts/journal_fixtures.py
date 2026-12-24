@@ -10,7 +10,7 @@ DEFAULT_STAGE = {"planned": "build", "followup": "review"}
 def git(path, *args):
     """Run git in `path` with a fixed identity; return stripped stdout, raise CalledProcessError on failure."""
     r = subprocess.run(["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                       capture_output=True, text=True, check=True)
+                       capture_output=True, text=True, encoding="utf-8", check=True)
     return r.stdout.strip()
 
 
@@ -28,7 +28,7 @@ def role_record(key, role="worker", skill="build", workspace="W1", **fields):
         record["workspace"] = None
     path = roles.path(key, role, record["workspace"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record))
+    path.write_text(json.dumps(record), encoding="utf-8")
     return record
 
 

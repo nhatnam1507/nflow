@@ -23,7 +23,7 @@ def check(tool_input):
     file_path = tool_input.get("file_path") or ""
     if not file_path:
         return
-    p = pathlib.Path(file_path).expanduser().resolve()
+    p = paths.tool_path(file_path)
     if validate_prd.is_prd_path(p):
         errs = validate_prd.validate(p, "design")
         if errs:
