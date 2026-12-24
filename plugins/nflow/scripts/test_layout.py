@@ -745,7 +745,7 @@ class LayoutTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  push:\s*\n\s+branches:\s*\[main\]")
         for needle in (
             "contents: read",
-            "os: [ubuntu-latest, macos-latest, windows-latest]",
+            "os: [ubuntu-latest, macos-26-intel, windows-latest]",
             "runs-on: ${{ matrix.os }}",
             "cd plugins/nflow/scripts && python -m unittest",
             "cd plugins/nflow/skills/pr/scripts && python -m unittest",
