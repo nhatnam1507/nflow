@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -93,29 +92,39 @@ class AgentsTests(ClaudeCliTestCase):
 
 
 class ProgramTests(ClaudeCliTestCase):
-    def started(self, windows, found=None):
-        """The program `_run` starts for a bare `claude`, and the mock of shutil.which."""
+    def started(self, windows, *folders, binary=""):
+        """The program `_run` starts, with `folders` as PATH and a claude.cmd in the current folder."""
+        repo = self.tmp / "repo"
+        repo.mkdir(exist_ok=True)
+        (repo / "claude.cmd").write_text("", encoding="utf-8")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo)
         done = subprocess.CompletedProcess([], 0, "", "")
-        with mock.patch.object(claude_cli, "_WINDOWS", windows), \
-                mock.patch.object(shutil, "which", return_value=found) as which, \
-                mock.patch.object(subprocess, "run", return_value=done) as run, \
-                mock.patch.dict(os.environ, {"NFLOW_CLAUDE": ""}):
+        env = {"NFLOW_CLAUDE": binary, "PATH": os.pathsep.join(map(str, folders)), "PATHEXT": ".EXE;.CMD"}
+        with mock.patch.object(claude_cli, "_WINDOWS", windows), mock.patch.dict(os.environ, env), \
+                mock.patch.object(subprocess, "run", return_value=done) as run:
             claude_cli.stop("x")
-        return run.call_args.args[0][0], which
+        return run.call_args.args[0][0]
 
-    def test_windows_starts_what_which_finds(self):
-        program, which = self.started(True, found="C:\\npm\\claude.cmd")
-        self.assertEqual("C:\\npm\\claude.cmd", program)
-        which.assert_called_once_with("claude")
+    def test_windows_starts_the_file_on_path(self):
+        npm = self.tmp / "npm"
+        npm.mkdir()
+        (npm / "claude.cmd").write_text("", encoding="utf-8")
+        for folders in ((npm,), (".", "", self.tmp, npm), (f'"{npm}"',)):
+            with self.subTest(folders=folders):
+                self.assertEqual(str(npm / "claude.cmd"), self.started(True, *folders))
 
-    def test_windows_falls_back_to_the_name(self):
-        program, _ = self.started(True, found=None)
-        self.assertEqual("claude", program)
+    def test_windows_never_starts_a_file_of_the_current_folder(self):
+        with self.assertRaises(NflowError) as caught:
+            self.started(True, ".", "")
+        self.assertEqual("claude_failed", caught.exception.code)
+
+    def test_windows_keeps_a_configured_path(self):
+        path = str(self.tmp / "own" / "claude.cmd")
+        self.assertEqual(path, self.started(True, binary=path))
 
     def test_posix_does_not_search(self):
-        program, which = self.started(False, found="/usr/bin/claude")
-        self.assertEqual("claude", program)
-        which.assert_not_called()
+        self.assertEqual("claude", self.started(False))
 
     def test_missing_binary_fails(self):
         for windows in (True, False):

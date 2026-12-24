@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from utils import paths
 from utils.errors import NflowError
@@ -267,6 +268,15 @@ class Changes(Base):
         self.assertEqual(vt.changed_paths(text, "repo"),
                          {"src/a.go", "src/b.go", "src/c.go", "repo2:src/d.go"})
         self.assertEqual(vt.changed_paths(TASK, "repo"), {"src/a.go"})
+
+    def test_windows_backslashes_match_the_paths_of_git(self):
+        repos = {"repo": Path("/r")}
+        with mock.patch.object(vt, "_WINDOWS", True):
+            self.assertEqual({"src/a.go"}, vt.changed_paths(TASK.replace("src/a.go", "src\\a.go"), "repo"))
+            for cell in ("src\\a.go", "repo:src\\a.go"):
+                self.assertEqual((Path("/r"), "src/a.go"), vt.resolve(cell, repos))
+        with mock.patch.object(vt, "_WINDOWS", False):
+            self.assertEqual((Path("/r"), "src\\a.go"), vt.resolve("src\\a.go", repos))
 
 
 class AcceptanceCriteria(Base):

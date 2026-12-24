@@ -21,7 +21,7 @@ def check(tool_input):
     file_path = tool_input.get("file_path") or ""
     if not file_path:
         return
-    p = pathlib.Path(file_path).expanduser().resolve()
+    p = paths.tool_path(file_path)
     home = paths.home()
     scripts_dir = pathlib.Path(__file__).resolve().parents[1]
     misplaced = p.parent.parent != home and (p.name == "prd.md" or paths.ARCHIVE.match(p.name))

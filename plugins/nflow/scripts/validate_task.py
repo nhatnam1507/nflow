@@ -13,12 +13,14 @@ Importable: validate(prd_path, task_path) -> [errors]; changed_paths(text, repo)
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 from utils import entry, frontmatter, workspaces
 from utils.errors import NflowError
 
+_WINDOWS = os.name == "nt"
 ORDER = ["Goal", "Changes", "Acceptance criteria", "Test plan", "Conventions"]
 REQUIRED = set(ORDER) - {"Conventions"}
 ACTIONS = {"new", "edit", "delete"}
@@ -60,14 +62,21 @@ def read_prd_repos(prd_lines):
     return {name: Path(path) for name, path in repos.items()}
 
 
+def _git_path(path):
+    """path with the / that git prints; on Windows a Changes cell may hold backslashes."""
+    return path.replace("\\", "/") if _WINDOWS else path
+
+
 def resolve(cell, repos):
     """(repo root, path relative to it) for a Changes cell."""
     name, sep, rest = cell.partition(":")
     if sep and name in repos:
-        return repos[name], rest
-    if len(repos) == 1:
-        return next(iter(repos.values())), cell
-    raise NflowError("invalid_task", f"'{cell}' needs a '<repo>:' prefix (repos: {', '.join(sorted(repos))})")
+        repo, path = repos[name], rest
+    elif len(repos) == 1:
+        repo, path = next(iter(repos.values())), cell
+    else:
+        raise NflowError("invalid_task", f"'{cell}' needs a '<repo>:' prefix (repos: {', '.join(sorted(repos))})")
+    return repo, _git_path(path)
 
 
 def changed_paths(text, repo):
@@ -77,7 +86,7 @@ def changed_paths(text, repo):
     for row in rows:
         cell = unquote(row[0])
         name, sep, rest = cell.partition(":")
-        found.add(rest if sep and name == repo else cell)
+        found.add(_git_path(rest if sep and name == repo else cell))
     return found
 
 

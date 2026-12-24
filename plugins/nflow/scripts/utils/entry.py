@@ -54,10 +54,8 @@ def json_line(value):
 
 def _emit(value):
     """Print a dict or list as one JSON line, a str as is, nothing for None."""
-    if isinstance(value, (dict, list)):
-        print(json_line(value))
-    elif value is not None:
-        print(_slashes(value))
+    if value is not None:
+        print(json_line(value) if isinstance(value, (dict, list)) else _slashes(value))
 
 
 def log_error(family, code, message, session=None):

@@ -1,5 +1,6 @@
 """Who this process is: the one reader of the Claude session environment (session id, pid, job dir)."""
 import contextlib
+import functools
 import ntpath
 import os
 import re
@@ -25,6 +26,7 @@ def valid_session_id(value):
     return isinstance(value, str) and SESSION_ID.match(value) is not None
 
 
+@functools.lru_cache(maxsize=None)
 def _kernel32():
     import ctypes  # only Windows needs it, and every hook imports this module
     from ctypes import wintypes

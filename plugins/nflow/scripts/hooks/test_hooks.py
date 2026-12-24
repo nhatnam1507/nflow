@@ -14,11 +14,12 @@ from unittest import mock
 from pathlib import Path
 
 import journal_fixtures as jf
-from hooks import session_start
+from hooks import plan_location, plan_validate, session_start
 from test_old_layout import OLD_KINDS, make_old_layout
 from test_validate_prd import Base, prd_text, KEY
 from test_validate_task import TASK
-from utils import identity, journal, roles, workspaces
+from utils import identity, journal, paths, roles, workspaces
+from utils.errors import Block
 
 HOOKS = Path(__file__).resolve().parent
 SCRIPTS = HOOKS.parent
@@ -151,6 +152,16 @@ class PlanValidate(HookBase):
             with self.subTest(path=path.name):
                 r = self.file_hook("post", path)
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+
+class WindowsPathForms(HookBase):
+    def test_both_plan_hooks_read_backslash_paths(self):
+        self.write("prd.md", prd_text(status="bogus"))
+        misplaced = self.root / "docs" / KEY / "prd.md"
+        for hook, path, code in ((plan_validate, self.prd, "invalid_prd"), (plan_location, misplaced, "misplaced_plan")):
+            with self.subTest(code), mock.patch.object(paths, "_WINDOWS", True), self.assertRaises(Block) as caught:
+                hook.check({"file_path": str(path).replace("/", "\\")})
+            self.assertEqual(code, caught.exception.code)
 
 
 class PlanLocation(HookBase):
