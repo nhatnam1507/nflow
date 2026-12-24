@@ -13,10 +13,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is Apple silicon, where GitHub is short of machines and cancels jobs after 15 minutes:
-        # https://github.com/actions/runner-images/issues/15291
+        # No macOS for now: the Intel runner is slow enough to fail timed tests, and GitHub is short of Apple
+        # silicon machines and cancels jobs after 15 minutes: https://github.com/actions/runner-images/issues/15291
         # Branch protection on main names these jobs, so change it together with this list.
-        os: [ubuntu-latest, macos-26-intel, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
