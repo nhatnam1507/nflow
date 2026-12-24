@@ -76,6 +76,7 @@ import validate_task
 import worktree
 
 _WINDOWS = os.name == "nt"
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[1].as_posix()
 PYTHON = r"python[0-9.]*(?:\.exe)?"
 
 PROTECTED_SUFFIXES = (".pb.go", ".pb.gw.go", ".gen.go", "_mock.go")
@@ -173,7 +174,7 @@ SHELL_TEXT = re.compile(r"""((?<![^\s;&|()<>])\#[^\n]*)
     |'[^']*'|"(?:\\.|[^"\\])*"|\\\n""", re.S | re.X)
 CLOSED_EXPANSION = re.compile(r"\$\{[^{}]*\}")
 HERE_DOCUMENT = re.compile(r"(?<!<)<<(?!<)")
-NAME_VALUES = re.compile(r"(?:[A-Za-z_]\w*=\S*\s*)+")
+NAME_VALUES = re.compile(r"(?:[A-Za-z_]\w*=\S*(?:\s+|$))+")
 HARMLESS_REDIRECT = re.compile(r"\d*>>?\s*/dev/null(?=\s|$)|\d*>&[12](?=\s|$)")
 PLAN_ROUTES = ("A request that conflicts with the prd (changes its Goal, Scope, an AC or the Approach): "
                "the user runs /nflow:brainstorm {key}.")
@@ -200,6 +201,11 @@ def forward(path):
     network = "/" if path.startswith("\\\\") else ""  # \\server\share keeps both separators
     path = network + re.sub(r"\\+", "/", path)
     return re.sub(r"^/([A-Za-z])/", lambda m: m.group(1).upper() + ":/", path)
+
+
+def last_name(path):
+    """The last part of a path in any form that forward reads."""
+    return forward(path).rsplit("/", 1)[-1]
 
 
 def continued(command):
@@ -433,19 +439,18 @@ def generated_file(tool, target, cwd):
 
 def frozen_name(target):
     """Block a bash write to an archive, journal or seal by name, in any dir: a bash write cannot be tied to NFLOW_HOME reliably."""
-    name = forward(target).rsplit("/", 1)[-1]
+    name = last_name(target)
     if paths.ARCHIVE.match(name):
         raise Block("frozen_archive", ARCHIVE_MSG.format(p=target))
     if name == "journal.jsonl":
-        raise Block("journal_protected",
-                    JOURNAL_MSG.format(scripts_dir=pathlib.Path(__file__).resolve().parents[1].as_posix()))
+        raise Block("journal_protected", JOURNAL_MSG.format(scripts_dir=SCRIPTS_DIR))
     if name == seal.SEAL:
         raise Block("seal_protected", SEAL_MSG.format(p=target))
 
 
 def named_file(tool, target):
     """The rules that go by name alone, for a target python cannot resolve (~-, ~unknownuser, ~+ without a cwd)."""
-    if forward(target).rsplit("/", 1)[-1] in PROTECTED_ANY_NAME:
+    if last_name(target) in PROTECTED_ANY_NAME:
         generated_file(tool, target, "")
     if tool == "Bash":
         frozen_name(target)
@@ -453,7 +458,7 @@ def named_file(tool, target):
 
 def frozen_file(tool, target, cwd):
     """Block a write to a frozen nflow file: archive, journal, seal, live prd, registered task."""
-    scripts_dir = pathlib.Path(__file__).resolve().parents[1].as_posix()
+    scripts_dir = SCRIPTS_DIR
     home = paths.home()
     p = resolve_target(target, cwd)
     if in_old_layout(p, home):
@@ -490,7 +495,7 @@ def session_record(pairs, cwd):
             try:
                 p = resolve_target(target, where)
             except (OSError, RuntimeError):  # ~-, ~unknownuser/...: python cannot expand it, so go by name
-                if session_name(target) or forward(target).rsplit("/", 1)[-1] == "leader.json":
+                if session_name(target) or last_name(target) == "leader.json":
                     raise Block("journal_protected", SESSION_MSG.format(p=target))
                 continue
             if (p.name.endswith(".json") and p.parent.name == "sessions" and p.parent.parent.parent == home
@@ -502,7 +507,7 @@ def session_record(pairs, cwd):
 
 def trace_name(target):
     """True when the last part of target is a trace file name."""
-    return forward(target).rsplit("/", 1)[-1] in TRACE_NAMES
+    return last_name(target) in TRACE_NAMES
 
 
 def trace_record(pairs, cwd):
@@ -668,10 +673,9 @@ def split_parts(command):
             # Only here is it known that this quote opens a string rather than closes one.
             m = QUOTED_LEADER_SCRIPT.match(command, i)
             if m and (_WINDOWS or "\\" not in m[1]) and re.fullmatch(r"\s*" + PYTHON + r"\s+", "".join(bare)):
-                word = "/scripts/" + re.sub(r"[/\\]+", "/", m[2])
-                bare.append(word)
-                live.append(word)
-                plain.append(word)
+                word = "/scripts/" + slashed(m[2])
+                for text in (bare, live, plain):
+                    text.append(word)
                 i = m.end()
                 continue
             quote = c
@@ -838,7 +842,7 @@ def leader_plan_script(command, led, scripts_dir):
 
 def leader_rules(tool, tool_input, pairs, cwd, led):
     """Run L3, L2 and L1 for a session that leads the keys `led`."""
-    scripts_dir = pathlib.Path(__file__).resolve().parents[1].as_posix()
+    scripts_dir = SCRIPTS_DIR
     if tool == "Bash":
         leader_plan_script(tool_input.get("command") or "", led, scripts_dir)
     leader_plan_file(pairs, cwd, led, scripts_dir)

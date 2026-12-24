@@ -595,12 +595,11 @@ def own(state, session_id):
     """In-progress planned tasks claimed by this session or this session's process. A claim with a start time
     is the process's only when the start time matches; a claim without one (older journals) matches by pid."""
     me = identity.me()
-    pid, started = me["pid"], me["pid_started"]
 
     def same_process(claim):
-        if pid is None or claim["pid"] != pid:
-            return False
-        return claim["pid_started"] is None or identity.same_start(claim["pid_started"], started)
+        if claim["pid_started"] is None:
+            return me["pid"] is not None and claim["pid"] == me["pid"]
+        return identity.same_process(claim, me)
 
     return [t for t in _planned(state) if t["status"] == "in_progress"
             and ((session_id and t["claim"]["session"] == session_id) or same_process(t["claim"]))]

@@ -1338,14 +1338,9 @@ def bash_forms(path):
     return plain + [f"{quote}{form}{quote}" for quote in "\"'" for form in forms]
 
 
+@mock.patch.object(guard, "_WINDOWS", True)
 class WindowsPathTests(Base):
     """The Windows path handling, switched on so it runs on every platform."""
-
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(guard, "_WINDOWS", True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def test_a_user_without_a_home_folder_is_not_guessed(self):
         users = Path(self._tmp.name) / "Users"
@@ -1492,18 +1487,13 @@ class WindowsPathTests(Base):
         self.assertFalse(guard.read_only_command('cd C:\\w1 && echo \\" ; go mod tidy ; echo \\"'))
 
 
+@mock.patch.object(guard, "_WINDOWS", True)
 class WindowsCdFolderTests(LeaderRoutesBase):
     """A folder named cd in a Windows path is not a cd command."""
 
     PATHS = ["C:/x/cd/f", "C:/x/cd", "C:/cd", "C:/my dir/cd/f", "C:/Program Files (x86)/cd"]
     PATHS += [f"C:/x{mark}/cd" for mark in "~+@%,#]}"]
     FORMS = [form for path in PATHS for form in bash_forms(path)] + ["~\\cd", "~\\\\cd", '"~\\cd"']
-
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(guard, "_WINDOWS", True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def test_a_leader_may_name_it(self):
         for form in self.FORMS:

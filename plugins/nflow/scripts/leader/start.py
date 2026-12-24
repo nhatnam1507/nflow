@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from utils import claude_cli, entry, fleet, identity, journal, roles
+from utils import claude_cli, entry, fleet, identity, journal, paths, roles
 from utils.errors import NflowError
 import worktree
 
@@ -54,7 +54,7 @@ def error_line(name, e):
 
 
 def wake_message(key, name, to):
-    text = (f'nflow {key}: {name} has work. Run: python3 "{STATE_SCRIPT.as_posix()}" - {key} {name} '
+    text = (f'nflow {key}: {name} has work. Run: {paths.script_command(STATE_SCRIPT)} - {key} {name} '
             "and continue with its next step.")
     return {"to": to, "text": text}
 
@@ -107,7 +107,7 @@ def wake(key, ws, state, respawn):
 
 
 def done_hint(key, name):
-    return (f'no runnable task. A request that does not conflict with the prd: python3 "{ADD_SCRIPT.as_posix()}" {key} '
+    return (f'no runnable task. A request that does not conflict with the prd: {paths.script_command(ADD_SCRIPT)} {key} '
             f"--workspace {name} --title <t> --why <request>, then run start.py again. "
             f"One that does: the user runs /nflow:brainstorm {key}.")
 

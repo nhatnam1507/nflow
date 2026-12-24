@@ -58,7 +58,7 @@ def _followup_step(key, workspace, due):
     """The step that names the due follow-up tasks: blocking for a background worker, else not."""
     ids = ", ".join(t["id"] for t in due)
     files = ", ".join((paths.key_dir(key) / "tasks" / f"{t['id']}.md").as_posix() for t in due)
-    set_status = f'python3 "{SCRIPTS_DIR.as_posix()}/tasks/set_status.py" {key} <id>'
+    set_status = f'{paths.script_command(SCRIPTS_DIR / "tasks" / "set_status.py")} {key} <id>'
     verify = "Verify before you close: run the workspace's verify commands (build skill step 5, items 1 to 3)."
     done = (f'close it: {set_status} done --note "<what was done, the verify commands and their results>" '
             "--evidence <the branch head commit>.")

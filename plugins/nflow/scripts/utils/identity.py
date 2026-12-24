@@ -1,11 +1,10 @@
 """Who this process is: the one reader of the Claude session environment (session id, pid, job dir)."""
-import ctypes
+import contextlib
 import ntpath
 import os
 import re
 import subprocess
 import time
-from ctypes import wintypes
 from datetime import datetime, timezone
 
 SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -27,6 +26,8 @@ def valid_session_id(value):
 
 
 def _kernel32():
+    import ctypes  # only Windows needs it, and every hook imports this module
+    from ctypes import wintypes
     # use_last_error keeps the error code of a failed call; ctypes.windll does not.
     dll = ctypes.WinDLL("kernel32", use_last_error=True)
     filetime = ctypes.POINTER(wintypes.FILETIME)
@@ -38,33 +39,39 @@ def _kernel32():
     return dll
 
 
-def _alive_windows(pid):
+@contextlib.contextmanager
+def _opened(pid):
+    """(kernel32, handle) to query pid with; the handle is empty when the process cannot be opened."""
     kernel32 = _kernel32()
     handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not handle:
-        return ctypes.get_last_error() == ERROR_ACCESS_DENIED  # the pid exists but is not ours
     try:
-        code = wintypes.DWORD()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return True
-        return code.value == STILL_ACTIVE
+        yield kernel32, handle
     finally:
-        kernel32.CloseHandle(handle)
+        if handle:
+            kernel32.CloseHandle(handle)
+
+
+def _alive_windows(pid):
+    import ctypes
+    from ctypes import wintypes
+    with _opened(pid) as (kernel32, handle):
+        if not handle:
+            return ctypes.get_last_error() == ERROR_ACCESS_DENIED  # the pid exists but is not ours
+        code = wintypes.DWORD()
+        return not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == STILL_ACTIVE
 
 
 def _started_windows(pid):
-    kernel32 = _kernel32()
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not handle:
-        return None
-    try:
+    import ctypes
+    from ctypes import wintypes
+    with _opened(pid) as (kernel32, handle):
+        if not handle:
+            return None
         creation, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
         if not kernel32.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exited),
                                         ctypes.byref(kernel), ctypes.byref(user)):
             return None
         return str((creation.dwHighDateTime << 32) | creation.dwLowDateTime)
-    finally:
-        kernel32.CloseHandle(handle)
 
 
 def _started_proc(pid):
@@ -110,14 +117,22 @@ def same_start(recorded, now):
     A record that still holds the ps text matches start ticks within LSTART_DRIFT_SECONDS."""
     if recorded is None or now is None:
         return False
+    if recorded == now:
+        return True
     ticks = TICKS.match(now)
-    if recorded == now or not ticks:
-        return recorded == now
+    if not ticks:
+        return False
     try:
         then = datetime.strptime(recorded, LSTART).replace(tzinfo=timezone.utc).timestamp()
     except ValueError:
         return False
     return abs(_wall_clock(int(ticks[1])) - then) <= LSTART_DRIFT_SECONDS
+
+
+def same_process(record, me):
+    """True when a record or claim names the process of `me`: the same pid with the same start time."""
+    return (record["pid"] is not None and record["pid"] == me["pid"]
+            and same_start(record["pid_started"], me["pid_started"]))
 
 
 def alive(pid, pid_started):

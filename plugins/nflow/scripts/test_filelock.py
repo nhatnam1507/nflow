@@ -25,7 +25,29 @@ def fail_then(real, failures):
     return call
 
 
-class Base(unittest.TestCase):
+def contender(path):
+    """Start a thread that takes the lock at path; returns an event that is set once it has, and the thread."""
+    taken = threading.Event()
+
+    def take():
+        with filelock.exclusive(path):
+            taken.set()
+
+    thread = threading.Thread(target=take, daemon=True)
+    thread.start()
+    return taken, thread
+
+
+class Patches:
+    """A mixin: mock.patch.object for the rest of one test."""
+
+    def patch(self, target, name, *args, **kwargs):
+        patcher = mock.patch.object(target, name, *args, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+
+class Base(Patches, unittest.TestCase):
     windows = False
 
     def setUp(self):
@@ -35,25 +57,12 @@ class Base(unittest.TestCase):
         self.path = self.dir / "f.lock"
         self.patch(filelock, "_WINDOWS", self.windows)
 
-    def patch(self, target, name, *args, **kwargs):
-        patcher = mock.patch.object(target, name, *args, **kwargs)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
-
 
 class ExclusiveTests(Base):
     windows = os.name == "nt"
 
     def contender(self):
-        """Start a thread that takes the lock; the returned event is set once it has."""
-        taken = threading.Event()
-
-        def take():
-            with filelock.exclusive(self.path):
-                taken.set()
-
-        thread = threading.Thread(target=take, daemon=True)
-        thread.start()
+        taken, thread = contender(self.path)
         self.addCleanup(thread.join, 5)
         return taken
 

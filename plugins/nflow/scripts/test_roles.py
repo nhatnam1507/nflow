@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import journal_fixtures as jf
-from test_filelock import fail_then
+from test_filelock import Patches, fail_then
 from utils import errors, filelock, identity, journal, paths, roles, workspaces
 from utils.errors import NflowError
 
@@ -573,7 +573,7 @@ class LockTests(Base):
         self.assertFalse(roles.path(KEY, "worker").exists())
 
 
-class RetryTests(Base):
+class RetryTests(Patches, Base):
     """A record file another process holds open on Windows."""
 
     def setUp(self):
@@ -581,11 +581,6 @@ class RetryTests(Base):
         self.record = jf.role_record(KEY)
         self.path = roles.path(KEY, "worker", "W1")
         self.patch(filelock.time, "sleep")
-
-    def patch(self, target, name, *args, **kwargs):
-        patcher = mock.patch.object(target, name, *args, **kwargs)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
 
     def windows(self, value=True):
         self.patch(filelock, "_WINDOWS", value)

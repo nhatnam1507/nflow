@@ -30,6 +30,11 @@ def home():
     return (Path(env).expanduser() if env else Path.home() / ".nflow").resolve()
 
 
+def script_command(script):
+    """The Bash command that runs the script at the Path `script`: quoted, and with / on every platform."""
+    return f'python3 "{script.as_posix()}"'
+
+
 def key_dir(key):
     if key in RESERVED:
         raise NflowError("invalid_argument", f"invalid key {key!r}: {key!r} is reserved for the worktree root")

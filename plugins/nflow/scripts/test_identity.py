@@ -17,7 +17,6 @@ from utils import identity
 DOMAIN_ROOTS = {"hooks", "plans", "tasks", "leader", "validate_prd", "validate_task", "worktree", "clean"}
 HANDLE = 42
 STARTED = str(0x01DB12345678)
-LSTART = "%a %b %d %H:%M:%S %Y"
 HAS_PROC = Path("/proc/self/stat").exists()
 
 
@@ -182,7 +181,7 @@ class ProcTests(unittest.TestCase):
             for shift, expected in ((0, True), (3, True), (-3, True), (15 * 60, True), (-15 * 60, True),
                                     (2 * 3600, False), (-2 * 3600, False)):
                 with self.subTest(shift=shift):
-                    recorded = (started + timedelta(seconds=shift)).strftime(LSTART)
+                    recorded = (started + timedelta(seconds=shift)).strftime(identity.LSTART)
                     self.assertEqual(expected, identity.alive(7, recorded))
 
     def test_unreadable_record_is_not_the_process(self):
@@ -196,10 +195,10 @@ class DriftTests(unittest.TestCase):
         env = {**os.environ, "LC_ALL": "C", "TZ": "UTC"}
         text = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], env=env, check=True,
                               capture_output=True, text=True, encoding="utf-8").stdout.strip()
-        started = datetime.strptime(text, LSTART)
+        started = datetime.strptime(text, identity.LSTART)
         for seconds in (-3, 3):
             with self.subTest(seconds=seconds):
-                recorded = (started + timedelta(seconds=seconds)).strftime(LSTART)
+                recorded = (started + timedelta(seconds=seconds)).strftime(identity.LSTART)
                 self.assertTrue(identity.alive(os.getpid(), recorded))
 
 

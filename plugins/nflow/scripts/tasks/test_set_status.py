@@ -4,16 +4,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import json
 import os
 import subprocess
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import journal_fixtures as jf
 import test_validate_prd as tvp
+from test_filelock import contender
 from test_old_layout import make_old_layout
 from tasks import set_status as ss
-from utils import filelock, journal, paths
+from utils import journal, paths
 from utils.errors import NflowError
 
 KEY = tvp.KEY
@@ -297,14 +297,8 @@ class TemplateGateTests(Base):
         calls = []
 
         def base_hold(state, ws):
-            free = threading.Event()
-
-            def take():
-                with filelock.exclusive(self.dir / ".journal.lock"):
-                    free.set()
-
-            # A thread, because the lock only waits: a held lock shows as a timeout.
-            threading.Thread(target=take, daemon=True).start()
+            # A thread takes the lock, because the lock only waits: a held lock shows as a timeout.
+            free, _ = contender(self.dir / ".journal.lock")
             self.assertTrue(free.wait(5), "the journal lock is held")
             calls.append(ws["name"])
             return "held"

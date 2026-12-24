@@ -140,7 +140,7 @@ def _same(a, b):
 def is_own(record, me):
     """True when the record names this session: by session id, by job id, or by pid and its start time."""
     return (_same(record["session"], me["session"]) or _same(record["id"], me["job"])
-            or (_same(record["pid"], me["pid"]) and identity.same_start(record["pid_started"], me["pid_started"])))
+            or identity.same_process(record, me))
 
 
 def _holder_alive(record):
@@ -251,9 +251,7 @@ def retake(me):
     if not identity.valid_session_id(me["session"]):
         return None
     matches = [(key, p, record) for key, p, record in _all()
-               if _same(record["id"], me["job"])
-               or (_same(record["pid"], me["pid"])
-                   and identity.same_start(record["pid_started"], me["pid_started"]))]
+               if _same(record["id"], me["job"]) or identity.same_process(record, me)]
     if len(matches) != 1:
         return None
     key, p, _ = matches[0]
