@@ -651,7 +651,8 @@ class GuardWorktreeAskTests(GuardRunner):
             with self.subTest(command=command):
                 out = self.bash(command)["hookSpecificOutput"]
                 self.assertEqual("ask", out["permissionDecision"])
-                self.assertIn(f"repo (feat/KEY-1-thing): create {self.home}/worktrees/repo/feat-KEY-1-thing",
+                worktree = self.home / "worktrees" / "repo" / "feat-KEY-1-thing"
+                self.assertIn(f"repo (feat/KEY-1-thing): create {worktree}",
                               out["permissionDecisionReason"])
         self.assertEqual({}, journal.replay(KEY)["worktrees"])
 
@@ -1345,6 +1346,21 @@ class WindowsPathTests(Base):
         patcher = mock.patch.object(guard, "_WINDOWS", True)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_a_user_without_a_home_folder_is_not_guessed(self):
+        users = Path(self._tmp.name) / "Users"
+        (users / "other").mkdir(parents=True)
+        # Python on Windows expands every ~name to a folder next to the user's own.
+        with mock.patch.object(paths, "_WINDOWS", True), \
+                mock.patch.object(os.path, "expanduser",
+                                  lambda p: str(users / os.fspath(p)[1:]) if os.fspath(p).startswith("~") else p):
+            for target in ("~-", "~-/f", "~-\\f", "~+/f", "~2/f", "~nosuchuser42/f"):
+                with self.subTest(target=target):
+                    self.assertEqual(target, paths.expand_user(target))
+                    with self.assertRaises(RuntimeError):
+                        guard.resolve_target(target, "")
+            self.assertEqual(str(users / "other/f"), paths.expand_user("~other/f"))
+        self.assertEqual(os.path.expanduser("~/f"), paths.expand_user("~/f"))
 
     def test_forward(self):
         cases = [

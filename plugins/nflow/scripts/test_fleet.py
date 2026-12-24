@@ -110,7 +110,7 @@ class LeaderBaseTests(lf.LeaderBase):
         target = self.tmp / "fake-out"
         r = self.run_script("fake_claude.py", str(target))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), str(target / fake_claude.FILE_NAME))
+        self.assertEqual(r.stdout.strip(), (target / fake_claude.FILE_NAME).as_posix())
         proc = self.popen("fake_claude.py", str(self.tmp / "fake-out2"))
         out, _ = proc.communicate(timeout=10)
         self.assertEqual(proc.returncode, 0)

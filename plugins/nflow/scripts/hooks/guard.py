@@ -299,7 +299,7 @@ def command_dirs(command, cwd):
         path = m.group(1)
         if path[0] in "\"'":
             path = path[1:-1]
-        path = forward(os.path.expanduser(path))
+        path = forward(paths.expand_user(path))
         if is_absolute(path):
             base = path
         elif base is not None:
@@ -325,7 +325,7 @@ def expand_plus(target, base):
 def resolve_target(target, cwd):
     """The resolved Path of target; the one place a leading ~+ becomes the base. Raises OSError or
     RuntimeError for a target python cannot expand (~-, ~unknownuser, ~+ without a base)."""
-    p = pathlib.Path(forward(expand_plus(target, cwd))).expanduser()
+    p = pathlib.Path(paths.expand_user(forward(expand_plus(target, cwd)), strict=True))
     if cwd and not p.is_absolute():
         p = pathlib.Path(forward(str(pathlib.Path(cwd) / p)))  # after `cd /c` only the joined path starts /c/
     return p.resolve()

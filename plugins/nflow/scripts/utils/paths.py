@@ -6,11 +6,23 @@ from pathlib import Path
 
 from utils.errors import NflowError
 
+_WINDOWS = os.name == "nt"
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 RESERVED = ("worktrees",)  # <NFLOW_HOME>/worktrees is the shared worktree root
 ARCHIVE = re.compile(r"^prd-p(\d+)\.md$")
 OLD_FILE = re.compile(r"^(?:prd-v\d+\.md|journal-v\d+\.jsonl)$")
 OLD_DIR = re.compile(r"^slices(?:-v\d+)?$")
+
+
+def expand_user(path, strict=False):
+    """path with a leading ~ or ~name expanded; a ~name without a home folder (~- too) stays unchanged,
+    or raises RuntimeError when strict. Python on Windows guesses a folder next to the user's own for it."""
+    user = re.match(r"~[^/\\]+", path) if _WINDOWS else None
+    unknown = user and not os.path.isdir(os.path.expanduser(user[0]))
+    expanded = path if unknown else os.path.expanduser(path)
+    if strict and expanded.startswith("~"):
+        raise RuntimeError(f"no home folder for {path}")
+    return expanded
 
 
 def home():

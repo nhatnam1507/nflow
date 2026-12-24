@@ -342,7 +342,7 @@ class FakeTests(ClaudeCliTestCase):
         out = subprocess.run([sys.executable, script, str(self.tmp / "cli")], capture_output=True, text=True,
                              encoding="utf-8")
         self.assertEqual(0, out.returncode)
-        self.assertEqual(str(self.tmp / "cli" / fake_claude.FILE_NAME), out.stdout.strip())
+        self.assertEqual((self.tmp / "cli" / fake_claude.FILE_NAME).as_posix(), out.stdout.strip())
         self.assertTrue(os.access(out.stdout.strip(), os.X_OK))
         for extra in ([], ["a", "b"]):
             out = subprocess.run([sys.executable, script, *extra], capture_output=True, text=True, encoding="utf-8")
