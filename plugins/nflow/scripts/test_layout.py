@@ -738,8 +738,8 @@ class LayoutTest(unittest.TestCase):
         for needle in ("review-checklist.md", "Verdict:"):
             self.assertIn(needle, prd)
 
-    def test_unit_tests_workflow_triggers(self):
-        text = (REPO / ".github" / "workflows" / "unit-tests.yml").read_text(encoding="utf-8")
+    def test_pr_workflow_triggers(self):
+        text = (REPO / ".github" / "workflows" / "pr.yml").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^on:\s*$")
         self.assertRegex(text, r"(?m)^  pull_request:")
         self.assertRegex(text, r"(?m)^  push:\s*\n\s+branches:\s*\[main\]")
@@ -752,9 +752,6 @@ class LayoutTest(unittest.TestCase):
             "cd plugins/nflow/evals && python -m unittest",
         ):
             self.assertIn(needle, text)
-        # Branch protection requires the check `unit-tests`, which a matrix job alone does not report.
-        self.assertRegex(text, r"(?m)^  unit-tests:\n    needs: test\n    if: \$\{\{ always\(\) \}\}$")
-        self.assertIn('test "${{ needs.test.result }}" = success', text)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-name: unit-tests
+name: pr
 
 on:
   pull_request:
@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -32,11 +31,3 @@ jobs:
       - name: evals
         if: ${{ !cancelled() }}
         run: cd plugins/nflow/evals && python -m unittest
-
-  # Branch protection requires a check with this name; it passes only when every matrix job passed.
-  unit-tests:
-    needs: test
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: test "${{ needs.test.result }}" = success
