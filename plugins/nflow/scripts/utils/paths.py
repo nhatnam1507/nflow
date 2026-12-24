@@ -25,6 +25,18 @@ def expand_user(path, strict=False):
     return expanded
 
 
+def windows_path(path):
+    """path with / as the separator and a leading /c/ (Git Bash) read as C:/."""
+    network = "/" if path.startswith("\\\\") else ""  # \\server\share keeps both separators
+    path = network + re.sub(r"\\+", "/", path)
+    return re.sub(r"^/([A-Za-z])/", lambda m: m.group(1).upper() + ":/", path)
+
+
+def tool_path(file_path):
+    """The resolved Path of a tool call's file_path."""
+    return Path(windows_path(file_path) if _WINDOWS else file_path).expanduser().resolve()
+
+
 def home():
     env = os.environ.get("NFLOW_HOME")
     return (Path(env).expanduser() if env else Path.home() / ".nflow").resolve()

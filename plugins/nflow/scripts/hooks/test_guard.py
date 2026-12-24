@@ -1141,6 +1141,17 @@ class LeaderWorktreeTests(LeaderRoutesBase):
                 with self.subTest(name, windows=windows), mock.patch.object(guard, "_WINDOWS", windows):
                     self.assertEqual("leader_routes", decide("Bash", {"command": command}, str(self.root), self.SID))
 
+    def test_an_option_that_runs_a_program_is_not_read_only(self):
+        for command in ("sort --compress-program=./x f", "sort --comp ./x f", 'sort "--compress-program=./x" f',
+                        "git fetch --upload-pack=./x .", "git fetch --upload-pack ./x .", "git fetch --upl=./x .",
+                        "git fetch '--upload-pack=./x' .", "git ls-remote --exec=./x .", "git -C /w fetch --up\\load-pack=./x ."):
+            with self.subTest(command=command):
+                self.assertFalse(guard.read_only_command(command))
+        for command in ("sort --check f", "sort --key=2 f", "git fetch --update-shallow origin", "git fetch --unshallow",
+                        "git log --exclude=x", "echo --upload-pack=x"):
+            with self.subTest(command=command):
+                self.assertTrue(guard.read_only_command(command))
+
     def test_read_only_commands_with_comments_and_continued_lines_pass(self):
         calls = ["ls # a note", 'ls # a "quoted" note', "ls # don't; go mod tidy", "# first\nls\n# last", "ls \\\n -l",
                  "git log \\\n  --oneline \\\n  -3", "ls a#b", "echo '# a' \"# b\"", "echo a \\\\\nls", "ls ${X} # a note",
@@ -1684,6 +1695,35 @@ class PowerShellTests(GuardRunner):
             self.both_slashes(f"Get-Content {trace}", expected=None)
             self.both_slashes(f"Remove-Item {trace}")
             self.both_slashes(f"/bin/{name} {trace}")
+
+    def test_a_path_with_a_writer_word_is_not_a_call(self):
+        for folder in ("C:/Users/Del Rey/.nflow", "C:/my copy/.nflow", "~/my copy/.nflow", "$env:X/my copy/.nflow"):
+            for quote in "\"'":
+                trace = f"{quote}{folder}/{KEY}/trace.jsonl{quote}"
+                self.both_slashes(f"Get-Content {trace}", expected=None)
+                self.both_slashes(f"Remove-Item {trace}")
+                self.both_slashes(f"echo x > {trace}")
+        self.both_slashes(f"Get-Content sc/.nflow/{KEY}/trace.jsonl", expected=None)
+        trace = f"~/.nflow/{KEY}/trace.jsonl"
+        for command in (f"cmd /c del/q {trace}", f"cmd /c rd/s/q {trace}", f'bash -c "/bin/rm {trace}"',
+                        f'bash -c "/bin/rm -f .nflow/{KEY}/trace.jsonl"', f'cmd /c "del {trace}"',
+                        f'& "/bin/rm" {trace}', f'bash -c "/bin/ls; rm {trace}"'):
+            self.both_slashes(command)
+
+    def test_the_py_launcher_counts_as_python(self):
+        for py in ("py", "py.exe", "py -3", "py -3.13", "py -V:3.13", '& "C:/Windows/py.exe" -3'):
+            for script in ("C:/p/scripts/{}", '"C:/p/scripts/{}"'):
+                state, tree = (f"{py} {script.format(name)}" for name in ("leader/state.py", "worktree.py"))
+                self.both_slashes(f"{state} sid {KEY}", expected="user_only")
+                with self.subTest(command=tree):
+                    out = guard.handle({"tool_name": "PowerShell", "tool_input": {"command": f"{tree} {KEY}"},
+                                        "cwd": str(self.root), "session_id": "sid-none"})
+                    self.assertEqual("ask", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertEqual("user_only", decide("Bash", {"command": f"py -3 /p/leader/state.py sid {KEY}"},
+                                             str(self.root), "sid-none"))
+        for command in ("cat x.py leader/state.py", "happy leader/state.py"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decision(command))
 
     def test_an_odd_cwd_does_not_crash(self):
         for cwd in ("C:\\dir", str(self.root / "missing"), "", "bad\0dir"):

@@ -61,7 +61,8 @@ leader/state.py is denied, worktree.py asks, and a command in the nflow home (it
 NFLOW_HOME or the home path, or its cwd is inside; <NFLOW_HOME>/worktrees does not count) that
 holds a writer and names a session record or a trace is denied (journal_protected).
 Known limits of the PowerShell check: a path built from variables, a wildcard or folder delete, and
-a relative path from above a renamed nflow home are not seen; a command that reads a trace and
+a relative path from above a renamed nflow home are not seen, nor is a writer called by its full path
+with a relative target in one quoted text ("/bin/rm x/trace.jsonl"); a command that reads a trace and
 writes another file in one call is refused.
 """
 import sys, pathlib
@@ -77,7 +78,9 @@ import worktree
 
 _WINDOWS = os.name == "nt"
 SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[1].as_posix()
-PYTHON = r"python[0-9.]*(?:\.exe)?"
+# python, or py: the launcher of Python on Windows, which takes a version option such as -3 or -V:3.13.
+PYTHON = r"(?:python[0-9.]*|(?<![\w.-])py)(?:\.exe)?"
+PYTHON_VERSION = r"(?:\s+-(?:V:)?[0-9][\w.-]*)?"
 
 PROTECTED_SUFFIXES = (".pb.go", ".pb.gw.go", ".gen.go", "_mock.go")
 PROTECTED_PREFIXES = ("mock_",)
@@ -113,7 +116,7 @@ WRITER_FILE = re.compile(r"\"[^\"\n]*" + EXT + r"\"|'[^'\n]*" + EXT + r"'|[^\s\"
 
 def script_call(name):
     """A python call of the script `name`. A quoted path may hold spaces, so a leading quote runs to the name."""
-    return PYTHON + r"\s+(?:\"[^\"]*|'[^']*|\S*)" + re.escape(name)
+    return PYTHON + PYTHON_VERSION + r"\s+(?:\"[^\"]*|'[^']*|\S*)" + re.escape(name)
 
 
 # bash_write_targets_with_dirs: command parts, the word cd, and a cd of exactly one literal path.
@@ -138,9 +141,14 @@ USE_BASH_MSG = ("nflow checks shell commands in the Bash tool only. Run this wit
                 "(on Windows it comes with Git for Windows).")
 POWERSHELL_RECORD_MSG = "nflow session records and traces are written only by nflow's scripts."
 INTERPRETER_QUOTE = re.compile("(" + PYTHON + r")[\"']")
-# A name between two slashes is a folder of a path, not a call.
+# A quoted text that is one path; group 2 is its last name. A second path or an option after a space makes it a command.
+QUOTED_PATH = re.compile(
+    r"""(["'])(?:[A-Za-z]:|~|\.{1,2}|\$[\w:{}]+)?/(?:(?!\s(?:[-/~$.]|[A-Za-z]:))[^"';|&<>\r\n])*/([^"'/;|&<>\r\n]*)\1""")
 POWERSHELL_WRITER = re.compile(
-    r"(?<![\w.-])(?!(?<=/)[\w-]+/)(?:(?:set|add|clear)-content|out-file|tee-object|(?:new|set|clear|copy|move|rename|remove)-item"
+    r"(?<![\w.-])"
+    r"(?!(?<=/)[\w-]+/)"  # a name between two slashes is a folder of a path, not a call
+    r"(?![\w-]+/(?!(?:[a-z]/)*[a-z]\s))"  # so is a name before a slash, unless a cmd switch follows (del/q file)
+    r"(?:(?:set|add|clear)-content|out-file|tee-object|(?:new|set|clear|copy|move|rename|remove)-item"
     r"|sc|ac|clc|tee|ni|si|cli|cp|copy|cpi|mv|move|mi|ren|rni|rm|rmdir|rd|del|erase|ri)(?![\w.-])"
     r"|>(?!>?\s*\$null\b|&\d)"
     r"|\[(?:System\.)?IO\.File\]::(?:Write|Append|Create|Open|Copy|Move|Replace|Delete)", re.I)
@@ -173,9 +181,10 @@ CONTINUED_LINE = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 SHELL_TEXT = re.compile(r"""((?<![^\s;&|()<>])\#[^\n]*)
     |(?:\\[^\n]|[^\s;&|()<>'"\\])(?:\\.|[^\s;&|()<>'"\\])*
     |'[^']*'|"(?:\\.|[^"\\])*"|\\\n""", re.S | re.X)
-CLOSED_EXPANSION = re.compile(r"\$\{[^{}]*\}")
 HERE_DOCUMENT = re.compile(r"(?<!<)<<(?!<)")
 NAME_VALUES = re.compile(r"(?:[A-Za-z_]\w*=\S*(?:\s+|$))+")
+# Options of sort and git that name a program to run. --exec is the other name of --upload-pack in git ls-remote.
+PROGRAM_OPTIONS = ("--compress-program", "--upload-pack", "--exec")
 HARMLESS_REDIRECT = re.compile(r"\d*>>?\s*/dev/null(?=\s|$)|\d*>&[12](?=\s|$)")
 PLAN_ROUTES = ("A request that conflicts with the prd (changes its Goal, Scope, an AC or the Approach): "
                "the user runs /nflow:brainstorm {key}.")
@@ -199,9 +208,7 @@ def forward(path):
     """One path with / as the separator and a leading /c/ read as C:/, on Windows; unchanged elsewhere."""
     if not _WINDOWS:
         return path
-    network = "/" if path.startswith("\\\\") else ""  # \\server\share keeps both separators
-    path = network + re.sub(r"\\+", "/", path)
-    return re.sub(r"^/([A-Za-z])/", lambda m: m.group(1).upper() + ":/", path)
+    return paths.windows_path(path)
 
 
 def last_name(path):
@@ -596,13 +603,17 @@ def led_keys(data):
         return []
 
 
-def open_expansion(text):
-    """True when text (without quotes) has a ${ whose } has not come yet."""
-    text = re.sub(r"\\.", "", text, flags=re.S)
-    count = 1
-    while count:
-        text, count = CLOSED_EXPANSION.subn("", text)
-    return "${" in text
+def drop_expansions(text):
+    """text (without quotes) without its escapes and its closed ${...}: a ${ that is left has no } yet."""
+    kept, braces = [], []  # braces: where each brace of kept is
+    for c in re.sub(r"\\.", "", text, flags=re.S):
+        if c == "}" and braces and braces[-1] and "".join(kept[braces[-1] - 1:braces[-1] + 1]) == "${":
+            del kept[braces.pop() - 1:]
+            continue
+        if c in "{}":
+            braces.append(len(kept))
+        kept.append(c)
+    return "".join(kept)
 
 
 def split_parts(command):
@@ -623,8 +634,18 @@ def split_parts(command):
     parts, bare, live, plain = [], [], [], []
     quote = None
     in_word = False  # a # inside a word is an ordinary character
+    checked, tail = 0, ""  # how much of live in_expansion has read, and the $ it ended with
+
+    def in_expansion():
+        """True inside a ${...}. Reads only what is new in live, so a long command stays fast."""
+        nonlocal checked, tail
+        text = drop_expansions(tail + "".join(live[checked:]))
+        checked, tail = len(live), text[len(text.rstrip("$")):]
+        return "${" in text
 
     def flush():
+        nonlocal checked, tail
+        checked, tail = 0, ""
         if "".join(bare).strip():
             parts.append(("".join(bare), "".join(live), "".join(plain)))
         for texts in (bare, live, plain):
@@ -650,7 +671,7 @@ def split_parts(command):
                 continue
         comment = c == "#" and not quote and not in_word
         ends_part = c in ";\n|&" and not quote
-        if (comment or ends_part or (c in "'\"" and quote != "'")) and open_expansion("".join(live)):
+        if (comment or ends_part or (c in "'\"" and quote != "'")) and in_expansion():
             return None
         if comment:
             if command[:i].endswith(("(", ")", "<", ">")):
@@ -691,7 +712,7 @@ def split_parts(command):
             for texts in (bare, live, plain):
                 texts.append(c)
         i += 1
-    if open_expansion("".join(live)):
+    if in_expansion():
         return None
     flush()
     if quote or any(HERE_DOCUMENT.search(part) for part, *_ in parts):
@@ -699,12 +720,17 @@ def split_parts(command):
     return parts
 
 
+def long_option(word, options):
+    """True for a word that names one of the long options, also shortened: --outp=x for --output."""
+    name = word.split("=")[0]
+    return len(name) > 2 and any(option.startswith(name) for option in options)
+
+
 def output_option(word):
     """True for a word that names an output file option: -o, -ofile, a flag bundle with o, --output, --output=,
     or a shortened --output (--outp)."""
     if word.startswith("--"):
-        name = word.split("=")[0]
-        return len(name) > 2 and "--output".startswith(name)
+        return long_option(word, ("--output",))
     return word.startswith("-o") or (re.fullmatch(r"-[A-Za-z]+", word) is not None and "o" in word)
 
 
@@ -715,10 +741,10 @@ def read_only_part(bare, live, plain):
     words = bare.split()
     if any(output_option(w) for w in words) or ">" in HARMLESS_REDIRECT.sub(" ", bare):
         return False
-    # A quoted or escaped option counts only where it names an output file: grep "-o" and echo "--output" write nothing.
-    if words[0] == "sort" and any(output_option(w) for w in plain.split()):
+    # A quoted or escaped option counts only for sort and git: grep "-o" and echo "--output" write nothing.
+    if words[0] == "sort" and any(output_option(w) or long_option(w, PROGRAM_OPTIONS) for w in plain.split()):
         return False
-    if words[0] == "git" and any(w.startswith("--") and output_option(w) for w in plain.split()):
+    if words[0] == "git" and any(long_option(w, ("--output", *PROGRAM_OPTIONS)) for w in plain.split()):
         return False
     if NAME_VALUES.fullmatch(bare.strip()) or words[0] in READ_ONLY_COMMANDS:
         return True
@@ -879,7 +905,7 @@ def powershell(data, command, cwd):
     text = INTERPRETER_QUOTE.sub(r"\1", slashed(command))
     if LEADER_STATE.search(text):
         raise Block("user_only", USER_ONLY_MSG)
-    if POWERSHELL_WRITER.search(text) and names_record(text, cwd):
+    if POWERSHELL_WRITER.search(QUOTED_PATH.sub(r"\1\2\1", text)) and names_record(text, cwd):
         raise Block("journal_protected", POWERSHELL_RECORD_MSG)
     return worktree_ask(text)
 
