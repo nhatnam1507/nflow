@@ -138,8 +138,9 @@ USE_BASH_MSG = ("nflow checks shell commands in the Bash tool only. Run this wit
                 "(on Windows it comes with Git for Windows).")
 POWERSHELL_RECORD_MSG = "nflow session records and traces are written only by nflow's scripts."
 INTERPRETER_QUOTE = re.compile("(" + PYTHON + r")[\"']")
+# A name between two slashes is a folder of a path, not a call.
 POWERSHELL_WRITER = re.compile(
-    r"(?<![\w.-])(?:(?:set|add|clear)-content|out-file|tee-object|(?:new|set|clear|copy|move|rename|remove)-item"
+    r"(?<![\w.-])(?!(?<=/)[\w-]+/)(?:(?:set|add|clear)-content|out-file|tee-object|(?:new|set|clear|copy|move|rename|remove)-item"
     r"|sc|ac|clc|tee|ni|si|cli|cp|copy|cpi|mv|move|mi|ren|rni|rm|rmdir|rd|del|erase|ri)(?![\w.-])"
     r"|>(?!>?\s*\$null\b|&\d)"
     r"|\[(?:System\.)?IO\.File\]::(?:Write|Append|Create|Open|Copy|Move|Replace|Delete)", re.I)

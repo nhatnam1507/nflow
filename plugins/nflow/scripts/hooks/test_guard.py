@@ -1677,6 +1677,14 @@ class PowerShellTests(GuardRunner):
         self.both_slashes(f"Get-Content {home}/{KEY}/trace.jsonl 2>&1", expected=None)
         self.both_slashes("Set-Content notes.json x", self.home / KEY, None)
 
+    def test_a_folder_named_like_a_writer_is_not_a_call(self):
+        home = self.home.as_posix()
+        for name in ("sc", "rm", "Copy"):
+            trace = f"{home}/{KEY}/{name}/../trace.jsonl"
+            self.both_slashes(f"Get-Content {trace}", expected=None)
+            self.both_slashes(f"Remove-Item {trace}")
+            self.both_slashes(f"/bin/{name} {trace}")
+
     def test_an_odd_cwd_does_not_crash(self):
         for cwd in ("C:\\dir", str(self.root / "missing"), "", "bad\0dir"):
             with self.subTest(cwd=cwd):
