@@ -744,16 +744,17 @@ class LayoutTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  pull_request:")
         self.assertRegex(text, r"(?m)^  push:\s*\n\s+branches:\s*\[main\]")
         for needle in (
-            "cd plugins/nflow/scripts && python3 -m unittest",
-            "cd plugins/nflow/skills/pr/scripts && python3 -m unittest",
-            "cd plugins/nflow/evals && python3 -m unittest",
             "contents: read",
-            "runs-on: windows-latest",
+            "os: [ubuntu-latest, macos-latest, windows-latest]",
+            "runs-on: ${{ matrix.os }}",
             "cd plugins/nflow/scripts && python -m unittest",
             "cd plugins/nflow/skills/pr/scripts && python -m unittest",
             "cd plugins/nflow/evals && python -m unittest",
         ):
             self.assertIn(needle, text)
+        # Branch protection requires the check `unit-tests`, which a matrix job alone does not report.
+        self.assertRegex(text, r"(?m)^  unit-tests:\n    needs: test\n    if: \$\{\{ always\(\) \}\}$")
+        self.assertIn('test "${{ needs.test.result }}" = success', text)
 
 
 if __name__ == "__main__":
