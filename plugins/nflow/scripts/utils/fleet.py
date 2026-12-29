@@ -4,8 +4,9 @@ Nothing is stored here. A worker is the worker record of a workspace (utils/role
 `claude agents --json --all` only say what that worker is doing. `facts` collects what is true of one
 workspace and `state_of` decides its state from those facts alone.
 
-A due follow-up task (journal.followups_due) makes a finished workspace runnable and not `done`. The rows of the
-view carry `followups`: the pending and blocked follow-up tasks of the workspace, with the note of a blocked one.
+A due follow-up task (journal.followups_due) makes a finished workspace runnable. A pending one, due or not (it may
+wait for the base workspace), keeps the workspace from being `done`. The rows of the view carry `followups`: the
+pending and blocked follow-up tasks of the workspace, with the note of a blocked one.
 """
 from datetime import datetime
 from pathlib import Path
@@ -91,6 +92,7 @@ def facts(key, state, ws, record, row, listed_ok) -> dict:
     sig = signature(state, ws["name"], uncommitted)
     return {
         "finished": finished,
+        "pending_followup": bool(journal.pending_followups(state, ws["name"])),
         "stopped": bool(record and record["stopped"]),
         "hold": base_hold(state, ws),
         "has_worktree": has_worktree,
@@ -108,8 +110,8 @@ def facts(key, state, ws, record, row, listed_ok) -> dict:
 def state_of(facts) -> str:
     """The state of a workspace from its facts: the first rule that applies. Pure: no file, command or journal read."""
     record, row = facts["record"], facts["row"]
-    if (facts["finished"] and not (facts["uncommitted"] and record and record["id"] is not None)
-            and not facts["signature"]["tasks"]):
+    if (facts["finished"] and not facts["pending_followup"]
+            and not (facts["uncommitted"] and record and record["id"] is not None)):
         return "done"
     if facts["stopped"]:
         return "stopped"

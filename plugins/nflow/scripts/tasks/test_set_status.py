@@ -270,6 +270,20 @@ class TemplateGateTests(Base):
         jf.add(KEY, "worktree", workspace="W1", action="created", path="/p", phase=1, stage="plan")
         self.gate("worktrees")
 
+    def test_worktrees_done_with_idle_workspace(self):
+        api = {**W2, "base": "main"}
+        jf.task(KEY, "T1", workspace=W1)
+        jf.status(KEY, "T1", "done")
+        jf.close_phase(KEY)
+        jf.task(KEY, "T2", phase=2, workspace=api)
+        jf.workspace_event(KEY, "kept", W1)
+        jf.task(KEY, "P2.register", kind="template", stage="plan", phase=2)
+        jf.status(KEY, "P2.register", "done", phase=2)
+        jf.task(KEY, "P2.worktrees", kind="template", stage="plan", phase=2, after=["P2.register"])
+        jf.add(KEY, "worktree", workspace="W2", action="created", path="/p", phase=2, stage="plan")
+        ss.set_status(KEY, "P2.worktrees", "done")
+        self.assertEqual("done", journal.replay(KEY)["tasks"]["P2.worktrees"]["status"])
+
     def stacked_setup(self, dirty):
         """W1 is done with its worktree recorded; W2 is stacked on W1 and has no worktree."""
         self.done(*FIRST_FIVE, "decompose")

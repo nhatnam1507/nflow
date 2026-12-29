@@ -11,9 +11,11 @@ from utils.errors import NflowError
 STAGES = ("design", "plan", "build", "review", "ship")
 STATUSES = ("pending", "in_progress", "returned", "done", "blocked", "dropped")
 KINDS = ("template", "planned", "followup")
-EVENTS = ("task", "status", "review", "worktree", "decision", "prompt", "commit", "carried", "phase_closed")
+EVENTS = ("task", "status", "review", "worktree", "decision", "prompt", "commit", "carried", "phase_closed",
+          "workspace")
 VERDICTS = ("PASS", "FAIL")
 WORKTREE_ACTIONS = ("created", "reused", "declined", "removed")
+WORKSPACE_ACTIONS = ("kept", "dropped")
 TERMINAL = ("done", "dropped")
 # A pending status event that follows one of these statuses is a redo.
 REDO_FROM = {"planned": ("in_progress", "returned", "done"), "followup": ("done",), "template": ("done", "blocked")}
@@ -228,9 +230,19 @@ def _check_phase_closed(event):
         raise ValueError("phase_closed event needs a string note")
 
 
+def _check_workspace_event(event):
+    _check_workspace(event)
+    if event.get("action") not in WORKSPACE_ACTIONS:
+        raise ValueError(f"invalid workspace action {event.get('action')!r}: must be one of {WORKSPACE_ACTIONS}")
+    if event["action"] == "dropped" and not _is_text(event.get("note")):
+        raise ValueError("a dropped workspace event needs a non-empty string note")
+    if event["stage"] != "plan":
+        raise ValueError(f"workspace event stage must be plan, got {event['stage']!r}")
+
+
 CHECKS = {"task": _check_task, "status": _check_status, "review": _check_review, "worktree": _check_worktree,
           "decision": _check_decision, "prompt": _check_prompt, "commit": _check_commit,
-          "carried": _check_carried, "phase_closed": _check_phase_closed}
+          "carried": _check_carried, "phase_closed": _check_phase_closed, "workspace": _check_workspace_event}
 
 
 @contextmanager
@@ -396,7 +408,7 @@ def fold(events, phase=None):
     # used_decisions: the D<n> ids a status event already spent (--decision or --override), any phase.
     state = {"phase": folded_phase, "tasks": {}, "worktrees": {}, "decisions": [], "commits": [],
              "closed": {}, "finished": False, "log": {"task": [], "decision": [], "prompt": []},
-             "used_decisions": []}
+             "used_decisions": [], "workspaces": {}}
     owned = {}  # every task of the folded phases, whichever phase owns it
     for seq, event in enumerate(events):
         kind = event.get("event")
@@ -422,6 +434,8 @@ def fold(events, phase=None):
                 state["worktrees"].pop(event["workspace"], None)
             else:
                 state["worktrees"][event["workspace"]] = {"path": event["path"], "action": event["action"]}
+        elif kind == "workspace" and event["action"] == "kept" and event["phase"] == folded_phase:
+            state["workspaces"][event["workspace"]["name"]] = _workspace_fields(event["workspace"])
         elif kind in ("decision", "commit"):
             state[kind + "s"].append(event)
     for task_id, task in owned.items():
@@ -431,6 +445,30 @@ def fold(events, phase=None):
             state["closed"][task_id] = task["status"]
     state["finished"] = _is_finished(state["tasks"])
     return state
+
+
+def _workspace_fields(ws):
+    return {k: ws[k] for k in ("name", "repo", "branch", "base")}
+
+
+def registered_workspaces(events, phase):
+    """{name: {name, repo, branch, base}} of the workspaces the phases before `phase` registered. One repo and
+    branch has one name (the latest), and a drop removes only the entry on its own repo and branch."""
+    found = {}
+    for event in events:
+        if not _is_int(event.get("phase")) or event["phase"] >= phase:
+            continue
+        kind, ws = event.get("event"), event.get("workspace")
+        if kind == "workspace" and event["action"] == "dropped":
+            old = found.get(ws["name"])
+            if old and workspaces.place(old) == workspaces.place(ws):
+                del found[ws["name"]]
+        elif kind in ("carried", "workspace") or (kind == "task" and event["kind"] in ("planned", "followup") and ws):
+            for name, old in list(found.items()):
+                if name != ws["name"] and workspaces.place(old) == workspaces.place(ws):
+                    del found[name]
+            found[ws["name"]] = _workspace_fields(ws)
+    return found
 
 
 def _highest(ids, pattern):
@@ -552,11 +590,16 @@ def ready(state):
     return sort_ids(state, ids)
 
 
+def pending_followups(state, name):
+    """The pending follow-up tasks of workspace `name`, due or not, by number."""
+    return [t for t in followups_of(state, name) if t["status"] == "pending"]
+
+
 def followups_due(state, name):
     """The pending follow-up tasks of workspace `name` a worker does now, by number. Planned work goes first:
     none while a planned task or the verify task of the workspace is ready, returned or in progress, or
     while the workspace waits on its base."""
-    due = [t for t in followups_of(state, name) if t["status"] == "pending"]
+    due = pending_followups(state, name)
     ready_ids = ready(state)
     if verify_id(state["phase"], name) in ready_ids:
         return []
@@ -605,12 +648,27 @@ def own(state, session_id):
             and ((session_id and t["claim"]["session"] == session_id) or same_process(t["claim"]))]
 
 
+def workspace_kept(state, name):
+    """True for a workspace of an earlier phase that the live phase keeps without a planned task."""
+    return name in state["workspaces"] and not planned_of(state, name)
+
+
 def workspace_finished(state, name):
-    """True when workspace `name` has planned tasks, all finished, and its verify task is done."""
+    """True when workspace `name` has planned tasks, all finished, and its verify task is done; a kept workspace
+    without planned tasks is finished unless its verify task exists and is not done."""
     tasks = planned_of(state, name)
     verify = state["tasks"].get(verify_id(state["phase"], name))
+    if workspace_kept(state, name):
+        return verify is None or verify["status"] == "done"
     return (bool(tasks) and all(t["status"] in TERMINAL for t in tasks)
             and verify is not None and verify["status"] == "done")
+
+
+def workspace_idle(state, name):
+    """True for a kept workspace with no planned task and no open follow-up or verify task."""
+    verify = state["tasks"].get(verify_id(state["phase"], name))
+    return (workspace_kept(state, name) and not any(map(is_open, followups_of(state, name)))
+            and (verify is None or not is_open(verify)))
 
 
 def recheck(state):
@@ -619,13 +677,21 @@ def recheck(state):
 
 
 def workspace_list(state):
-    """The distinct {name, repo, branch, base} workspaces of the planned tasks, by lowest task number."""
+    """The distinct {name, repo, branch, base} workspaces of the planned tasks, by lowest task number. With
+    kept workspaces, those are added and all are ordered: declared by number, then implicit by name."""
     found = {}
     for task in _planned(state):
         ws = task["workspace"]
         if ws and ws["name"] not in found:
-            found[ws["name"]] = {k: ws[k] for k in ("name", "repo", "branch", "base")}
-    return list(found.values())
+            found[ws["name"]] = _workspace_fields(ws)
+    if not state["workspaces"]:
+        return list(found.values())
+    found = {**state["workspaces"], **found}
+
+    def order(name):
+        return (0, int(name[1:]), "") if workspaces.WS_ID.fullmatch(name) else (1, 0, name)
+
+    return [found[name] for name in sorted(found, key=order)]
 
 
 def worktree_of(state, ws):
@@ -635,11 +701,11 @@ def worktree_of(state, ws):
 
 
 def worktrees_missing(state, held=()):
-    """Names of the workspaces with no worktree entry that are not blocked on their base and not in `held`.
-    The caller computes `held` (fleet.base_hold runs git; this module stays a leaf)."""
+    """Names of the workspaces with no worktree entry that are not idle, not blocked on their base and not in
+    `held`. The caller computes `held` (fleet.base_hold runs git; this module stays a leaf)."""
     return [ws["name"] for ws in workspace_list(state)
-            if ws["name"] not in state["worktrees"] and not workspace_blocked(state, ws)
-            and ws["name"] not in held]
+            if ws["name"] not in state["worktrees"] and not workspace_idle(state, ws["name"])
+            and not workspace_blocked(state, ws) and ws["name"] not in held]
 
 
 def current_stage(state):

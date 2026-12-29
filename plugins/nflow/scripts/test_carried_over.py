@@ -64,7 +64,7 @@ class CarriedJournalTests(Base):
         self.assertIn("Carried over: T2 (phase 1) is not listed", errs)
         for extra in ("T9", "D2"):
             self.assertIn(f"Carried over: {extra} is not a task or decision to carry from phase 1", errs)
-        self.assertTrue(any("unexpected line '- P1.gather: done'" in e for e in errs), errs)
+        self.assertIn("Carried over: P1.gather is not a workspace registered in an earlier phase", errs)
 
     def test_nothing_to_carry(self):
         self.write("prd-p1.md", archive_text(1))

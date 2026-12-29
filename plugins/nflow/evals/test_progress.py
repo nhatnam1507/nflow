@@ -11,7 +11,7 @@ from pathlib import Path
 from progress import Progress, parse_args, list_cases
 
 SCRIPT = Path(__file__).with_name("progress.py")
-CASES = ["a%02d" % i for i in range(1, 27)] + ["leader-held"] + ["z%02d" % i for i in range(1, 16)]
+CASES = ["a%02d" % i for i in range(1, 27)] + ["leader-held"] + ["z%02d" % i for i in range(1, 17)]
 THREE = ["a", "b", "c"]
 SAMPLE = [
     'Plugin under test: "nflow" version "3.3.1" at "/plugin"',
@@ -38,9 +38,9 @@ def scaffold_line(name):
 class ProgressTests(unittest.TestCase):
     def test_unfiltered_prefix_of_run_and_result_lines(self):
         progress = Progress(CASES, False, 1, "")
-        self.assertEqual(len(CASES), 42)
-        self.assertEqual(progress.prefix(run_line("leader-held"), 0), "[27/42] ")
-        self.assertEqual(progress.prefix(result_line("leader-held"), 1), "[27/42] ")
+        self.assertEqual(len(CASES), 43)
+        self.assertEqual(progress.prefix(run_line("leader-held"), 0), "[27/43] ")
+        self.assertEqual(progress.prefix(result_line("leader-held"), 1), "[27/43] ")
 
     def test_filtered_prefix_counts_distinct_cases_in_order_of_appearance(self):
         progress = Progress(THREE, True, 1, "")
@@ -146,8 +146,8 @@ class ProgressTests(unittest.TestCase):
 
     def test_label_in_prefix_and_heartbeats(self):
         progress = Progress(CASES, False, 1, "baseline")
-        self.assertEqual(progress.prefix(run_line("leader-held"), 0), "[baseline 27/42] ")
-        self.assertEqual(progress.tick(30), "[baseline 27/42] leader-held running 30s")
+        self.assertEqual(progress.prefix(run_line("leader-held"), 0), "[baseline 27/43] ")
+        self.assertEqual(progress.tick(30), "[baseline 27/43] leader-held running 30s")
 
         filtered = Progress(THREE, True, 1, "baseline")
         filtered.prefix(run_line("a"), 0)
@@ -158,7 +158,7 @@ class ProgressTests(unittest.TestCase):
         counted = Progress(CASES, False, 2, "baseline")
         for name in CASES[:26]:
             counted.prefix(result_line(name), 0)
-        self.assertEqual(counted.tick(30), "[baseline 26/42 done] running, 30s since last result")
+        self.assertEqual(counted.tick(30), "[baseline 26/43 done] running, 30s since last result")
 
         no_label = Progress(THREE, False, 1, "")
         self.assertEqual(no_label.prefix(run_line("a"), 0), "[1/3] ")

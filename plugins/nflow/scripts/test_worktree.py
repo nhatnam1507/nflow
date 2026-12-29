@@ -501,5 +501,85 @@ class StackedHoldTests(unittest.TestCase):
         self.assertNotIn("workspace_blocked", source)
 
 
+class KeptWorkspaceTests(unittest.TestCase):
+    """Phase 2 is live; one workspace of phase 1 is kept without a planned task."""
+
+    IDLE = "no task in this phase; its worktree is created when it gets a follow-up task"
+
+    setUp = WorktreeTests.setUp
+    tearDown = WorktreeTests.tearDown
+    run_cli = WorktreeTests.run_cli
+    target = WorktreeTests.target
+    snapshot = WorktreeTests.snapshot
+    worktrees = WorktreeTests.worktrees
+
+    def close_first_phase(self, ws):
+        jf.task(KEY, "T1", workspace=ws)
+        jf.status(KEY, "T1", "done")
+        jf.close_phase(KEY)
+
+    def keep_db(self):
+        """W1 is kept and idle; W2 is planned on it in phase 2."""
+        self.close_first_phase(DB)
+        jf.task(KEY, "T2", phase=2, workspace=API)
+        jf.workspace_event(KEY, "kept", DB)
+        git(self.repo, "branch", DB["branch"], "main")
+
+    def test_idle_not_checked_out(self):
+        self.keep_db()
+        before = self.snapshot()
+        code, lines, _ = self.run_cli(KEY, "--dry-run")
+        self.assertEqual((0, "idle", self.IDLE), (code, lines[0]["action"], lines[0]["reason"]))
+        self.assertEqual(before, self.snapshot())
+        code, lines, _ = self.run_cli(KEY)
+        self.assertEqual((0, "idle", self.IDLE), (code, lines[0]["action"], lines[0]["reason"]))
+        self.assertFalse(self.target(DB).exists())
+        self.assertNotIn(f"branch refs/heads/{DB['branch']}", self.snapshot()[0])
+        self.assertNotIn("W1", self.worktrees())
+
+    def test_idle_checked_out_is_reused(self):
+        self.keep_db()
+        own = self.repo.parent / "own"
+        git(self.repo, "worktree", "add", "-q", str(own), DB["branch"])
+        code, lines, _ = self.run_cli(KEY, "--dry-run")
+        self.assertEqual((0, "reuse", own), (code, lines[0]["action"], Path(lines[0]["worktree"])))
+        code, lines, _ = self.run_cli(KEY)
+        self.assertEqual((0, "reused", own), (code, lines[0]["action"], Path(lines[0]["worktree"])))
+        self.assertEqual({"path": own, "action": "reused"}, self.worktrees()["W1"])
+
+    def test_decline_reports_idle(self):
+        self.keep_db()
+        for checked_out in (False, True):
+            if checked_out:
+                git(self.repo, "worktree", "add", "-q", str(self.repo.parent / "own"), DB["branch"])
+            before = self.snapshot()
+            code, lines, _ = self.run_cli(KEY, "--decline")
+            self.assertEqual((0, "idle", self.IDLE), (code, lines[0]["action"], lines[0]["reason"]), checked_out)
+            self.assertEqual(before, self.snapshot(), checked_out)
+            self.assertNotIn("W1", self.worktrees(), checked_out)
+
+    def test_followup_creates_worktree_from_existing_branch(self):
+        self.keep_db()
+        jf.task(KEY, "T3", kind="followup", phase=2, workspace=DB)
+        git(self.repo, "checkout", "-q", DB["branch"])
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "db work")
+        git(self.repo, "checkout", "-q", "main")
+        code, lines, _ = self.run_cli(KEY)
+        self.assertEqual((0, "created"), (code, lines[0]["action"]))
+        self.assertEqual("db work", git(self.target(DB), "log", "-1", "--format=%s"))
+
+    def test_missing_branch_is_error(self):
+        self.close_first_phase(API)
+        jf.task(KEY, "T2", phase=2, workspace=DB)
+        jf.workspace_event(KEY, "kept", API)
+        jf.task(KEY, "T3", kind="followup", phase=2, workspace=API)
+        code, lines, _ = self.run_cli(KEY)
+        self.assertEqual((1, "error"), (code, lines[1]["action"]))
+        self.assertEqual(f"branch {API['branch']} does not exist; a kept workspace's branch is never re-created, "
+                         "a new phase can drop the workspace", lines[1]["reason"])
+        self.assertEqual("", git(self.repo, "branch", "--list", API["branch"]))
+        self.assertFalse(self.target(API).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

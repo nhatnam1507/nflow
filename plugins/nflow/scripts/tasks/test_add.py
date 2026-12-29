@@ -15,6 +15,7 @@ from test_old_layout import make_old_layout
 from tasks import add as add_mod
 from tasks import finish as finish_mod
 from utils import journal, paths
+from utils.errors import NflowError
 
 KEY = "KEY-1"
 BRANCH = "feat/KEY-1-x"
@@ -247,6 +248,19 @@ class WorkspaceTests(Base):
                           f"hint: new work needs a new phase: /nflow:brainstorm {KEY}"], out.stderr.splitlines())
         self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
         self.assertFalse((self.dir / "tasks").exists())
+
+    def test_kept_workspace_removed(self):
+        gone = {**GONE, "name": "W2"}
+        self.planned(gone)
+        jf.status(KEY, "T1", "done")
+        jf.close_phase(KEY)
+        jf.task(KEY, "T2", phase=2, workspace=DECLARED)
+        jf.workspace_event(KEY, "kept", gone)
+        before = self.journal_path.read_text(encoding="utf-8")
+        with self.assertRaises(NflowError) as caught:
+            self.add(workspace="W2")
+        self.assertEqual("workspace_removed", caught.exception.code)
+        self.assertEqual(before, self.journal_path.read_text(encoding="utf-8"))
 
     def test_removed_needs_every_condition(self):
         self.planned(workspace={**DECLARED, "name": "W1"})  # branch exists

@@ -125,6 +125,28 @@ class ResolveTests(unittest.TestCase):
         self.assertIsNone(workspaces.task_workspace_name("- Workspace: main\n"))
 
 
+class PrdWorkspacesTests(unittest.TestCase):
+    HEAD = ["# K-1 - t", "- Branch: feat/K-1-x", "- Repo: api /src/api", "- Repo: web /src/web"]
+
+    def test_implicit(self):
+        self.assertEqual(
+            {"api": workspaces.implicit("feat/K-1-x", "api"), "web": workspaces.implicit("feat/K-1-x", "web")},
+            workspaces.prd_workspaces([*self.HEAD, "## Goal"]))
+
+    def test_declared(self):
+        head = [line for line in self.HEAD if "web" not in line]
+        self.assertEqual(workspaces.read(prd(W1, W2))[0], workspaces.prd_workspaces([*head, *prd(W1, W2)[1:]]))
+
+    def test_declared_and_implicit(self):
+        got = workspaces.prd_workspaces([*self.HEAD, *prd(W1)[1:]])
+        self.assertEqual(["W1", "web"], list(got))
+        self.assertEqual(workspaces.implicit("feat/K-1-x", "web"), got["web"])
+
+    def test_no_branch(self):
+        head = [line for line in self.HEAD if not line.startswith("- Branch:")]
+        self.assertEqual(["W1"], list(workspaces.prd_workspaces([*head, *prd(W1)[1:]])))
+
+
 class ParseReposTests(unittest.TestCase):
     def test_good_lines_in_order(self):
         got = workspaces.parse_repos(["# P", "- Repo: api /src/api", "- Repo: web.ui /src/web ", "- Key: k"])

@@ -45,7 +45,7 @@ def touched_tasks(key, state, workspace, files, skip_dropped=True):
 
 def pending_followups(state, workspace):
     """The ids of the pending follow-up tasks of the workspace, by number."""
-    return [t["id"] for t in journal.followups_of(state, workspace["name"]) if t["status"] == "pending"]
+    return [t["id"] for t in journal.pending_followups(state, workspace["name"])]
 
 
 def record(key, sha, cwd):

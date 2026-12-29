@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from utils import entry, frontmatter, journal, paths, seal, workspaces
@@ -29,7 +30,7 @@ TASK_ONLY = {"Changes", "Test plan"}
 REPO = workspaces.REPO_LINE
 VERIFY = re.compile(r"^- Verify: ([A-Za-z0-9._-]+) (.+?)\s*$")
 SUPERSEDES = re.compile(r"- Supersedes: \[prd-p(\d+)\.md\]\(\./prd-p(\d+)\.md\)")
-CARRIED = re.compile(r"^- ((?:T|D)\d+): (done|carried|dropped|kept|reverted)(?: —\s*(.*?))?\s*$")
+CARRIED = re.compile(r"^- ([A-Za-z0-9._-]+): (done|carried|dropped|kept|reverted)(?: —\s*(.*?))?\s*$")
 
 
 def strip_code(text):
@@ -109,6 +110,12 @@ def read_carried(secs):
     return carried, errs
 
 
+def carried_workspaces(carried):
+    """The entries of read_carried that name a workspace: every id that is not a T<n> or D<n>."""
+    return {i: entry for i, entry in carried.items()
+            if not (journal.TASK_ID.fullmatch(i) or journal.DECISION_ID.fullmatch(i))}
+
+
 def is_prd_path(prd):
     return prd.name == "prd.md" and prd.resolve().parent.parent == paths.home()
 
@@ -126,6 +133,11 @@ class Prd:
     phase_err: str | None
     approved: bool
     stage: str
+
+    @cached_property
+    def events(self):
+        """The key's journal events, read once for all checks; ValueError when the journal is unreadable."""
+        return journal.events_of(self.key)
 
 
 def parse(prd, stage):
@@ -255,8 +267,9 @@ def check_carried(p):
         return []
     prev = p.phase - 1
     carried, errs = read_carried(p.secs)
+    carried = {i: carried[i] for i in carried.keys() - carried_workspaces(carried).keys()}
     try:
-        required = required_carried(journal.replay(p.key, phase=prev))
+        required = required_carried(journal.fold(p.events, prev))
     except ValueError as e:
         return errs + [f"journal.jsonl: {e}"]
     for item in sorted(required.keys() - carried.keys(), key=carried_order):
@@ -287,6 +300,42 @@ def check_workspaces(p):
         errs.append("header needs '- Branch: <type>/<key>-<desc>' (the branch of repos without a workspace line)")
     branches = ([branch] if branch else []) + [ws["branch"] for ws in declared.values()]
     return errs + [e for b in branches if (e := workspaces.branch_error(p.key, b))]
+
+
+def check_kept_workspaces(p):
+    """A new phase keeps every workspace of the earlier phases or drops it under '## Carried over'.
+    Only until the phase has a planned task: after that its registration has settled the workspaces."""
+    if not p.phase or p.phase < 2:
+        return []
+    try:
+        if journal.has_planned(journal.fold(p.events, p.phase)):
+            return []
+        registered = journal.registered_workspaces(p.events, p.phase)
+    except ValueError:
+        return []  # check_carried reports an unreadable journal
+    current = {name: workspaces.place(ws) for name, ws in workspaces.prd_workspaces(p.lines).items()}
+    name_at = {place: name for name, place in current.items()}
+    drops = {name: disposition for name, (disposition, _) in carried_workspaces(read_carried(p.secs)[0]).items()}
+    errs = [f"Carried over: {name} is not a workspace registered in an earlier phase"
+            for name in drops if name not in registered]
+    for name, ws in registered.items():
+        old, new, disposition = workspaces.place(ws), current.get(name), drops.get(name)
+        declared = workspaces.WS_ID.fullmatch(name)
+        if disposition not in (None, "dropped"):
+            errs.append(f"Carried over: {name} is {disposition}, but a workspace can only be dropped; "
+                        "to keep it, leave it in the prd")
+        elif disposition and old in name_at:
+            errs.append(f"Carried over: {name} is dropped, but the prd still has {old}")
+        elif new == old or (old in name_at and not declared):
+            continue  # kept; an implicit one may have become declared
+        elif new and declared:
+            errs.append(f"workspace {name} was registered as {old}; use a new W<n> for {new}")
+        elif old in name_at:
+            errs.append(f"workspace {name} ({old}) must keep its name; the prd has it as {name_at[old]}")
+        elif not disposition:
+            errs.append(f"workspace {name} ({old}) was registered in an earlier phase: keep it in the prd "
+                        f"or add '- {name}: dropped — <why>' to '## Carried over'")
+    return errs
 
 
 def check_verify(p):
@@ -354,7 +403,7 @@ def check_chain(prd, phase):
 
 
 CHECKS = [check_header, check_phase, check_sections, check_scope, check_acceptance,
-          check_carried, check_workspaces, check_verify, check_approved]
+          check_carried, check_workspaces, check_kept_workspaces, check_verify, check_approved]
 
 
 def validate(prd, stage="design"):

@@ -43,7 +43,7 @@ def _commit_step(key, state, ws, workspace, branch):
         return None
     if not _is_background(key, workspace) or not git.dirty(journal.worktree_of(state, ws)):
         return None
-    if any(t["status"] == "pending" for t in journal.followups_of(state, workspace)):
+    if journal.pending_followups(state, workspace):
         return step(f"Verify, then commit the uncommitted changes of {workspace}: run the workspace's verify "
                     "commands (build skill step 5, items 1 to 3), then /nflow:commit, then stop.", blocking=True)
     return step(f"Commit the uncommitted changes of {workspace}: run /nflow:commit, then stop.", blocking=True)

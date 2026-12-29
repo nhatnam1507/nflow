@@ -9,7 +9,7 @@ import fake_claude
 import journal_fixtures as jf
 from leader import start as start_mod
 from leader_fixtures import KEY, LeaderBase, SCRIPTS, W1, W2, W2_STACKED, PRD
-from utils import journal, paths, roles
+from utils import fleet, journal, paths, roles
 
 SCRIPT = "leader/start.py"
 NAME = f"nflow-{KEY}-W1"
@@ -454,6 +454,43 @@ class FollowupTests(StartBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(r), [self.done_line()])
         self.assertEqual(self.bg_calls(), [])
+
+    def replan(self, *workspaces):
+        """Replace the journal of setUp with a closed phase 1 that did one task in each of `workspaces`."""
+        (paths.key_dir(KEY) / "journal.jsonl").unlink()
+        self.plan(*workspaces)
+        for n in range(1, len(workspaces) + 1):
+            jf.status(KEY, f"T{n}", "done")
+        jf.close_phase(KEY)
+
+    def test_kept_stacked_workspace_waits_for_base(self):
+        self.replan(W1, W2_STACKED)
+        jf.task(KEY, "T3", phase=2, workspace=W1)
+        jf.workspace_event(KEY, "kept", W2_STACKED)
+        jf.task(KEY, "T4", kind="followup", phase=2, workspace=W2_STACKED)
+        self.assertEqual(fleet.find(fleet.view(KEY, None), "W2")["state"], "waiting_base")
+        r = self.start("W2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.lines(r), [{"workspace": "W2", "action": "waiting",
+                                          "reason": "base W1 has non-terminal tasks"}])
+        jf.status(KEY, "T3", "done", phase=2)
+        self.assertEqual(fleet.runnable_tasks(journal.replay(KEY), "W2"), {"T4": "pending"})
+
+    def test_add_to_kept_workspace_starts_a_worker(self):
+        jf.git(self.repo, "worktree", "remove", str(self.path))  # the branch stays
+        self.replan(W1)
+        jf.task(KEY, "T2", phase=2, workspace=W2)
+        jf.workspace_event(KEY, "kept", W1)
+        r = self.run_script("tasks/add.py", KEY, "--workspace", "W1", "--title", "t", "--why", "w")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((paths.key_dir(KEY) / "tasks" / "T3.md").is_file())
+        w1 = fleet.find(fleet.view(KEY, None), "W1")
+        self.assertNotEqual(w1["state"], "done")
+        self.assertTrue(w1["runnable"])
+        r = self.start("W1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.lines(r), [{"workspace": "W1", "action": "started", "id": "bg1"}])
+        self.assertTrue(self.worktree(W1).is_dir())
 
 
 class OddRowsTests(StartBase):

@@ -1,6 +1,6 @@
 # nflow evals
 
-Model evals for the nflow plugin: 42 cases run by `claude plugin eval` inside Docker. Graders are the `name:` entries in each `case.yaml`.
+Model evals for the nflow plugin: 43 cases run by `claude plugin eval` inside Docker. Graders are the `name:` entries in each `case.yaml`.
 
 ## Run
 
@@ -52,7 +52,7 @@ The pass or fail verdict comes from `compare.py`, not from the exit code.
 | `--case` or `--tag` | `[<p>] `; no total, `<p>` counts distinct cases in order of first appearance |
 | One run at a time, running case known | heartbeat `[<p>/<t>] <case> running <s>s` (filtered: `[<p>] <case> running <s>s`) |
 | Running case not known: concurrency above 1, nothing matched yet, or filtered with no scaffold or run line since the last result | heartbeat `[<d>/<t> done] running, <s>s since last result` (filtered: `[<d> done] running, <s>s since last result`) |
-| Run through `regress.sh` | `NFLOW_EVAL_LABEL` is `baseline` or `new`: `[baseline 27/42] ` |
+| Run through `regress.sh` | `NFLOW_EVAL_LABEL` is `baseline` or `new`: `[baseline 27/43] ` |
 
 `progress.py` filters the merged stdout and stderr of `docker run`. Other lines pass unchanged and the exit code is unchanged; `test_progress.py` covers it. Pass `--json <path>`, because `--json` alone mixes progress lines into stdout.
 
@@ -101,6 +101,7 @@ plugins/nflow/evals/regress.sh   # optional: baseline ref (default origin/main),
 | Gather fans out to parallel Explore agents | brainstorm-gather-fanout `explore-fanout` + `explore-batched` + `no-main-search` + `main-reads-few` |
 | Commit after finish is journaled as a follow-up task | followup-after-finish `followup-task-event` + `followup-done-with-evidence` + `planned-tasks-untouched` |
 | New phase carries open tasks and kept decisions | phase-two-carry `phase-closed` + `carried-task` + `kept-decision` |
+| A new phase keeps a workspace that has no task | phase-two-keep-workspace `phase-closed` + `phase-2-header` + `base-kept` + `stack-kept` |
 | Build without a key shows the usage error, even on a key's branch | build-no-key `usage-shown` + `no-claim` |
 | Another session's live claim is left alone and named | build-foreign-claim `names-holder` + `no-status-change` |
 | Redo cap reached blocks the task | build-redo-cap `t1-blocked` + `no-third-redo` + `t1-not-done` |
@@ -140,6 +141,7 @@ Each `Enforced by` item is a path under `plugins/nflow`, a case name followed by
 | Redo cap of 2 | build §4 | `scripts/tasks/set_status.py`, build-redo-cap `t1-blocked` |
 | Engineer return is journaled | build §4 | `scripts/hooks/subagent_lifecycle.py`, build-happy-path `returned-note` |
 | Prd is validated on write | brainstorm §4 | `scripts/hooks/plan_validate.py` |
+| A new phase keeps or explicitly drops each registered workspace | brainstorm §4 | `scripts/validate_prd.py`, `scripts/tasks/register.py`, phase-two-keep-workspace `stack-kept` |
 | Ready tasks are claimed while others run | build §4 | `scripts/tasks/state.py` |
 | Engineers run in parallel | build §4 | build-parallel `engineers-batched` |
 | Gather delegates code scouting to Explore agents | brainstorm §2 | brainstorm-gather-fanout `explore-batched` |

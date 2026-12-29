@@ -61,7 +61,7 @@ class InitTests(PlansInitBase):
         self.assertEqual(first, second)
         self.assertEqual({**first, "dir": Path(first["dir"])},
                          {"dir": self.kdir, "prd": None, "tasks": [], "journal": False,
-                          "archives": [], "branch": None, "next_task": "T1"})
+                          "archives": [], "branch": None, "next_task": "T1", "workspaces": []})
 
     def test_prd_status_and_phase(self):
         self.write("prd.md", prd_text(extra_header="- Phase: 2\n"))
@@ -89,8 +89,7 @@ class InitTests(PlansInitBase):
         self.assertEqual(self.state()["next_task"], "T5")
 
     def test_branch(self):
-        repo = self.root / "repo"
-        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        repo = self.make_repo()
         cases = [("main", None), ("feat/K-1", "feat/K-1"), ("fix/K-1-null-price", "fix/K-1-null-price"),
                  ("feat/K-2-other", None), ("feature/K-1-x", None), ("nflow/k-1", None)]
         for branch, want in cases:
@@ -103,6 +102,54 @@ class InitTests(PlansInitBase):
 
         self.assertEqual(Path(result["dir"]), self.kdir)
         self.assertEqual(result["next_task"], "T1")
+        self.assertEqual(result["workspaces"], [])
+
+    def make_repo(self):
+        repo = self.root / "repo"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        journal_fixtures.git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+        return repo
+
+    def register(self, task_id, name, branch, repo="a", phase=1):
+        journal_fixtures.task("K-1", task_id, phase=phase,
+                              workspace={"name": name, "repo": repo, "branch": branch, "base": "main"})
+
+    def test_workspaces_empty_for_a_draft_phase_one(self):
+        self.write("prd.md", prd_text(status="draft"))
+        self.register("T1", "W1", "feat/K-1-x")
+
+        self.assertEqual(self.state()["workspaces"], [])
+
+    def test_workspaces_by_phase_and_approval(self):
+        self.register("T1", "W1", "feat/K-1-x")
+        journal_fixtures.close_phase("K-1")
+        self.register("T2", "W2", "feat/K-1-y", phase=2)
+
+        cases = [(None, ["W1"]), ("draft", ["W1"]), ("approved", ["W1", "W2"])]
+        for status, want in cases:
+            with self.subTest(status=status):
+                if status:
+                    self.write("prd.md", prd_text(status=status, extra_header="- Phase: 2\n"))
+
+                self.assertEqual([ws["name"] for ws in self.state()["workspaces"]], want)
+
+    def test_workspaces_branch_exists(self):
+        repo = self.make_repo()
+        journal_fixtures.git(repo, "branch", "feat/K-1-x")
+        self.register("T1", "W1", "feat/K-1-x")
+        self.register("T2", "W2", "feat/K-1-gone")
+        self.register("T3", "W3", "feat/K-1-x", repo="b")
+        self.write("prd.md", prd_text(extra_header=f"- Repo: a {repo}\n"))
+
+        want = [{"name": name, "repo": repo_name, "branch": branch, "base": "main", "branch_exists": exists}
+                for name, repo_name, branch, exists in (("W1", "a", "feat/K-1-x", True),
+                                                        ("W2", "a", "feat/K-1-gone", False),
+                                                        ("W3", "b", "feat/K-1-x", False))]
+        self.assertEqual(self.state()["workspaces"], want)
+
+        (self.kdir / "prd.md").unlink()
+        journal_fixtures.close_phase("K-1")
+        self.assertEqual([ws["branch_exists"] for ws in self.state()["workspaces"]], [False] * 3)
 
     def test_no_legacy_field(self):
         self.assertNotIn("legacy", self.state())

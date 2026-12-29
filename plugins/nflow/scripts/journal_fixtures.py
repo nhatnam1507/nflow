@@ -60,6 +60,14 @@ def task(key, task_id, kind="planned", after=(), phase=1, stage=None, title=None
     add(key, "task", **fields)
 
 
+def close_phase(key, phase=1):
+    add(key, "phase_closed", phase=phase, stage="ship", outcome="done", note="n")
+
+
+def workspace_event(key, action, workspace, phase=2, **extra):
+    add(key, "workspace", action=action, workspace=workspace, phase=phase, stage="plan", **extra)
+
+
 def _stage_of(key, task_id):
     path = paths.key_dir(key) / "journal.jsonl"
     for event in journal.read_events(path) if path.is_file() else []:

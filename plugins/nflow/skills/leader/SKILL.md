@@ -65,7 +65,7 @@ Actions:
 - `waiting` — nothing to do yet; print the `reason`. This is not an error.
 - `unknown` — the session list could not be read, so nothing was started. This is not an error; the next run or `status` shows it again.
 - `stopped` — the workspace stays stopped until the user says `start <workspace>`.
-- `done` — every task of the workspace is finished.
+- `done` — every task of the workspace is finished; also a kept workspace from an earlier phase with 0 tasks.
 - `error` — print the `reason`. A `hint` (for example, a worktree that claude does not trust yet) goes with the line; tell the user to say `start <workspace>` once it is done.
 
 `start.py` sends nothing itself. Send each `message` object with the SendMessage tool, with `to` and `text` exactly as printed (no rewording): the text is what the worker's build skill acts on. If a send fails, print the workspace's `attach` command (its `worktree` path when `attach` is null) and tell the user to attach.
@@ -94,7 +94,7 @@ A worker's AskUserQuestion dialog or permission prompt cannot be answered this w
 
 Any other request from the user, in any state of the key (running or finished), goes by one of two routes:
 
-- The request does not conflict with the prd (an enhancement, a simplify, a fix, creating the PRs). Add a follow-up task to the workspace `<WS>` it belongs to:
+- The request does not conflict with the prd (an enhancement, a simplify, a fix, creating the PRs). Add a follow-up task to the workspace `<WS>` it belongs to. A change at the bottom of a stack goes to the base workspace, even when it shows 0 tasks:
 
   ```
   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" <key> --workspace <WS> --title ... --why '<the user's words, with any approval they gave>'
