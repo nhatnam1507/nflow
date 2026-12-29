@@ -62,7 +62,7 @@ class PrWorkspaceCase(unittest.TestCase):
         d = paths.key_dir(key)
         d.mkdir(exist_ok=True)
         lines = "\n".join(f"- Repo: {name} {path}" for name, path in repos.items())
-        (d / "prd.md").write_text(f"# {key}\n\n- Status: approved\n{lines}\n\n## Goal\nx\n")
+        (d / "prd.md").write_text(f"# {key}\n\n- Status: approved\n{lines}\n\n## Goal\nx\n", encoding="utf-8")
 
     def seed_stack(self):
         register("KEY-1", "T1", "W1", "nflow/key-1-db", "main")
@@ -78,7 +78,7 @@ class PrWorkspaceCase(unittest.TestCase):
             jf.enter_mode(key, "sess-pr", "build", cwd=cwd)
             env["CLAUDE_CODE_SESSION_ID"] = "sess-pr"
         result = subprocess.run([sys.executable, str(SCRIPT)], cwd=str(cwd),
-                                capture_output=True, text=True, env=env)
+                                capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout) if result.stdout else None
 
@@ -212,7 +212,7 @@ class MainTests(PrWorkspaceCase):
         self.seed_stack()
         bad = self.home / "KEY-3"
         bad.mkdir()
-        (bad / "journal.jsonl").write_text("{not json\n")
+        (bad / "journal.jsonl").write_text("{not json\n", encoding="utf-8")
         self.assertEqual(self.run_script(self.api)["base"], "nflow/key-1-db")
 
 

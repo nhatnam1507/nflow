@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from pathlib import Path
 
-from utils import entry, identity, roles
+from utils import entry, identity, paths, roles
 from hooks.stop import session_state
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -56,7 +56,7 @@ def compact_lines(data, cwd):
         lines.append(line)
     for key in roles.led(data.get("session_id")):
         lines.append(f"nflow: this session is the leader of {key}. "
-                     f"Run python3 {ROOT}/scripts/leader/status.py {key}, then follow the leader skill.")
+                     f'Run {paths.script_command(ROOT / "scripts" / "leader" / "status.py")} {key}, then follow the leader skill.')
     return lines
 
 

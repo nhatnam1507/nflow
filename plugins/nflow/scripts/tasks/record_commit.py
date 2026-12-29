@@ -38,7 +38,7 @@ def touched_tasks(key, state, workspace, files, skip_dropped=True):
                 or (ws["name"], ws["repo"]) != (workspace["name"], workspace["repo"])):
             continue
         task_file = paths.key_dir(key) / "tasks" / f"{task['id']}.md"
-        if task_file.is_file() and files & validate_task.changed_paths(task_file.read_text(), ws["repo"]):
+        if task_file.is_file() and files & validate_task.changed_paths(task_file.read_text(encoding="utf-8"), ws["repo"]):
             touched.append(task["id"])
     return journal.sort_ids(state, touched)
 

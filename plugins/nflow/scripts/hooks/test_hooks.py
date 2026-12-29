@@ -14,11 +14,12 @@ from unittest import mock
 from pathlib import Path
 
 import journal_fixtures as jf
-from hooks import session_start
+from hooks import plan_location, plan_validate, session_start
 from test_old_layout import OLD_KINDS, make_old_layout
 from test_validate_prd import Base, prd_text, KEY
 from test_validate_task import TASK
-from utils import identity, journal, roles, workspaces
+from utils import identity, journal, paths, roles, workspaces
+from utils.errors import Block
 
 HOOKS = Path(__file__).resolve().parent
 SCRIPTS = HOOKS.parent
@@ -48,19 +49,19 @@ class HookBase(Base):
         os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
         (self.dir / "tasks").mkdir()
         (self.root / "src").mkdir()
-        (self.root / "src" / "a.go").write_text("package a\n")
+        (self.root / "src" / "a.go").write_text("package a\n", encoding="utf-8")
 
     def hook(self, kind, payload, raw=None):
         stdin = json.dumps(payload) if raw is None else raw
         return subprocess.run([sys.executable, str(HOOKS / self.SCRIPTS[kind])],
-                              input=stdin, capture_output=True, text=True)
+                              input=stdin, capture_output=True, text=True, encoding="utf-8")
 
     def file_hook(self, kind, path):
         return self.hook(kind, {"session_id": SID, "tool_input": {"file_path": str(path)}})
 
     def write_task(self, text, name="T1.md"):
         path = self.dir / "tasks" / name
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return path
 
     def write_leader(self, key, session):
@@ -85,7 +86,7 @@ class PlanValidate(HookBase):
         self.write("prd.md", prd_text(status="bogus"))
         misplaced = self.root / "docs" / KEY / "prd.md"
         misplaced.parent.mkdir(parents=True)
-        misplaced.write_text("not a prd at all\n")
+        misplaced.write_text("not a prd at all\n", encoding="utf-8")
         for path in (self.prd, misplaced):
             for payload in ({"session_id": "sess-none"}, {}):
                 with self.subTest(path=path.parent.name, payload=payload):
@@ -139,18 +140,28 @@ class PlanValidate(HookBase):
 
     def test_other_writes_are_ignored(self):
         bad_prd = self.root / "prd.md"
-        bad_prd.write_text("not a prd at all\n")
+        bad_prd.write_text("not a prd at all\n", encoding="utf-8")
         (self.root / "tasks").mkdir()
         bad_task = self.root / "tasks" / "T1.md"
-        bad_task.write_text("not a task at all\n")
+        bad_task.write_text("not a task at all\n", encoding="utf-8")
         notes = self.dir / "notes.md"
-        notes.write_text("not a prd at all\n")
+        notes.write_text("not a prd at all\n", encoding="utf-8")
         archive = self.dir / "prd-p1.md"
-        archive.write_text("not a prd at all\n")
+        archive.write_text("not a prd at all\n", encoding="utf-8")
         for path in (bad_prd, bad_task, notes, archive):
             with self.subTest(path=path.name):
                 r = self.file_hook("post", path)
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+
+class WindowsPathForms(HookBase):
+    def test_both_plan_hooks_read_backslash_paths(self):
+        self.write("prd.md", prd_text(status="bogus"))
+        misplaced = self.root / "docs" / KEY / "prd.md"
+        for hook, path, code in ((plan_validate, self.prd, "invalid_prd"), (plan_location, misplaced, "misplaced_plan")):
+            with self.subTest(code), mock.patch.object(paths, "_WINDOWS", True), self.assertRaises(Block) as caught:
+                hook.check({"file_path": str(path).replace("/", "\\")})
+            self.assertEqual(code, caught.exception.code)
 
 
 class PlanLocation(HookBase):
@@ -186,7 +197,7 @@ class PlanLocation(HookBase):
                 self.assertEqual(r.returncode, 2, f"{name} outside NFLOW_HOME must be blocked")
                 self.assertTrue(r.stderr.startswith("[misplaced_plan] "), r.stderr)
                 self.assertIn(f"nflow prds, tasks and archives live in {self.home}/<key>/", r.stderr)
-                self.assertIn("plans/init.py <key>", r.stderr)
+                self.assertIn(f'python3 "{SCRIPTS.as_posix()}/plans/init.py" <key>', r.stderr)
 
     def test_allows_names_in_key_dir(self):
         for name in self.BLOCKED:
@@ -207,7 +218,7 @@ class PlanLocation(HookBase):
             with self.subTest(name=name):
                 r = self.file_hook("location", self.root / "docs" / KEY / name)
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
-        self.assertNotIn("plan.md", (HOOKS / "plan_location.py").read_text())
+        self.assertNotIn("plan.md", (HOOKS / "plan_location.py").read_text(encoding="utf-8"))
 
     def test_ignores_other_files(self):
         for path in (self.root / "src" / "a.go", self.root / "docs" / "tasks" / "notes.md",
@@ -288,7 +299,7 @@ class SessionStart(HookBase):
 
 class SessionStartLeader(HookBase):
     LINE = ("nflow: this session is the leader of {key}. Run python3 "
-            f"{SCRIPTS.parent}/scripts/leader/status.py {{key}}, then follow the leader skill.")
+            f'"{SCRIPTS.parent.as_posix()}/scripts/leader/status.py" {{key}}, then follow the leader skill.')
 
     def compact(self, sid, source="compact"):
         r = self.hook("session-start", {"session_id": sid, "cwd": str(self.root), "source": source})
@@ -337,7 +348,7 @@ class SessionRecords(HookBase):
         jf.role_record(KEY, session="s-1")
         jf.role_record("KEY-2", role="leader", skill="leader", session="s-2", started="2020-01-01T00:00:00+00:00")
         (self.home / "KEY-3" / "sessions").mkdir(parents=True)
-        (self.home / "KEY-3" / "sessions" / "junk.json").write_text("{not json")
+        (self.home / "KEY-3" / "sessions" / "junk.json").write_text("{not json", encoding="utf-8")
         before = snapshot(self.home)
         self.assertEqual(3, len(before))
         for source in ("startup", "resume", "clear", "compact", "fork"):
@@ -435,7 +446,7 @@ class StateBase(HookBase):
 
     def run_script(self, script, *args, stdin=None, cwd=None):
         r = subprocess.run([sys.executable, str(SCRIPTS / script), *args], input=stdin,
-                           capture_output=True, text=True, cwd=cwd or self.root)
+                           capture_output=True, text=True, encoding="utf-8", cwd=cwd or self.root)
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout
 
@@ -499,7 +510,7 @@ class StopHookTests(StateBase):
         self.assertIsNone(self.stop(), "P1.gather needs the user's context first: not blocking")
         self.assertIsNone(self.hook_json("stop.py", {"session_id": "other", "cwd": str(self.root)}))
         r = subprocess.run([sys.executable, str(HOOKS / "stop.py")], input="not json",
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((r.returncode, r.stdout), (1, ""))
 
     def test_build_blocks_only_on_a_workspace_branch(self):
@@ -587,14 +598,15 @@ CRASH_HOOKS = ("format.py", "session_start.py", "session_end.py", "stop.py") + P
 def run_crash(test, script, stdin, home):
     """Run a hook on stdin that is not a JSON object; assert exit 1, one stderr line, one errors.jsonl record."""
     log = Path(home) / "errors.jsonl"
-    before = len(log.read_text().splitlines()) if log.exists() else 0
+    before = len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
     env = {**os.environ, "NFLOW_HOME": str(home)}
-    r = subprocess.run([sys.executable, str(HOOKS / script)], input=stdin, capture_output=True, text=True, env=env)
+    r = subprocess.run([sys.executable, str(HOOKS / script)], input=stdin, capture_output=True, text=True,
+                       encoding="utf-8", env=env)
     test.assertEqual(r.returncode, 1, r.stderr)
     test.assertEqual(r.stdout, "")
     test.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
     test.assertRegex(r.stderr, rf"^nflow {re.escape(script)}: \[internal\] ")
-    lines = log.read_text().splitlines()
+    lines = log.read_text(encoding="utf-8").splitlines()
     test.assertEqual(len(lines), before + 1)
     record = json.loads(lines[-1])
     test.assertEqual((record["family"], record["code"], record["script"]), ("hook", "internal", script))
@@ -609,7 +621,7 @@ class HookCrash(HookBase):
 
     def test_docstrings_and_sources(self):
         for script in CRASH_HOOKS:
-            text = (HOOKS / script).read_text()
+            text = (HOOKS / script).read_text(encoding="utf-8")
             doc = importlib.import_module(f"hooks.{script[:-3]}").__doc__
             with self.subTest(script=script):
                 self.assertIn("An unexpected failure exits 1 with one stderr line.", doc)
@@ -621,7 +633,7 @@ class HookCrash(HookBase):
 
     def test_hook_docstrings(self):
         for script in ("session_start.py", "session_end.py", "stop.py"):
-            text = (HOOKS / script).read_text()
+            text = (HOOKS / script).read_text(encoding="utf-8")
             doc = importlib.import_module(f"hooks.{script[:-3]}").__doc__
             with self.subTest(script=script):
                 self.assertIn("utils/roles.py", doc)
@@ -631,13 +643,13 @@ class HookCrash(HookBase):
                 self.assertIsNone(re.search(r"^from utils import .*\b(sessions|leader)\b", text, re.M))
 
     def test_test_file_does_not_import_old_modules(self):
-        text = Path(__file__).read_text()
+        text = Path(__file__).read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"^from utils import .*\b(sessions|leader)\b", text, re.M))
         self.assertIsNone(re.search(r"^\s*import (sessions|leader)\b", text, re.M))
 
     def test_plan_hooks_contract(self):
         for script in PLAN_HOOKS:
-            text = (HOOKS / script).read_text()
+            text = (HOOKS / script).read_text(encoding="utf-8")
             doc = importlib.import_module(f"hooks.{script[:-3]}").__doc__
             with self.subTest(script=script):
                 self.assertIn("nflow mode", doc)
@@ -653,7 +665,7 @@ class Vocabulary(unittest.TestCase):
         needles = (re.compile("sli" + "ce", re.I), re.compile("prd-" + "v"), re.compile("sli" + "ces-v"),
                    re.compile("journal-" + "v"), re.compile(r"^- Ver" + "sion:", re.M))
         for name in self.FILES:
-            text = (HOOKS / name).read_text()
+            text = (HOOKS / name).read_text(encoding="utf-8")
             for needle in needles:
                 with self.subTest(file=name, needle=needle.pattern):
                     self.assertIsNone(needle.search(text))
@@ -672,24 +684,24 @@ class FormatHook(unittest.TestCase):
         payload = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(path)}, "session_id": session})
         env = {**(os.environ if env is None else env), "NFLOW_HOME": str(self.home)}
         return subprocess.run([sys.executable, str(HOOKS / "format.py")],
-                              input=payload, capture_output=True, text=True, env=env)
+                              input=payload, capture_output=True, text=True, encoding="utf-8", env=env)
 
     @unittest.skipUnless(shutil.which("gofmt"), "gofmt not installed")
     def test_no_format_without_a_marker(self):
         path = self.dir / "add.go"
         text = "package calc\nfunc Add(a,b int) int {return a+b}\n"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         r = self.run_format(path, session="sid-none")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(path.read_text(), text)
+        self.assertEqual(path.read_text(encoding="utf-8"), text)
 
     @unittest.skipUnless(shutil.which("gofmt"), "gofmt not installed")
     def test_formats_go_file(self):
         path = self.dir / "add.go"
-        path.write_text("package calc\nfunc Add(a,b int) int {return a+b}\n")
+        path.write_text("package calc\nfunc Add(a,b int) int {return a+b}\n", encoding="utf-8")
         r = self.run_format(path)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(path.read_text(), "package calc\n\nfunc Add(a, b int) int { return a + b }\n")
+        self.assertEqual(path.read_text(encoding="utf-8"), "package calc\n\nfunc Add(a, b int) int { return a + b }\n")
 
     def test_formatters_table(self):
         self.assertEqual(importlib.import_module("hooks.format").FORMATTERS, {".go": ["gofmt", "-w"]})
@@ -697,18 +709,18 @@ class FormatHook(unittest.TestCase):
     def test_ignores_unlisted_suffix(self):
         path = self.dir / "notes.md"
         text = "func Add(a,b int) int {return a+b}\n"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         r = self.run_format(path)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(path.read_text(), text)
+        self.assertEqual(path.read_text(encoding="utf-8"), text)
 
     def test_go_file_untouched_when_gofmt_missing(self):
         path = self.dir / "add.go"
         text = "package calc\nfunc Add(a,b int) int {return a+b}\n"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         r = self.run_format(path, env={"PATH": ""})
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(path.read_text(), text)
+        self.assertEqual(path.read_text(encoding="utf-8"), text)
 
     def test_crashes_visibly(self):
         for stdin in CRASH_INPUTS:

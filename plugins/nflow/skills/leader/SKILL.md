@@ -7,7 +7,7 @@ description: >
 compatibility: Designed for Claude Code 2.1.328 or later (uses claude --bg, claude agents, claude respawn and SendMessage). Needs python3; the tasks and worktrees come from the brainstorm skill of the same plugin.
 argument-hint: "<key>"
 disable-model-invocation: true
-allowed-tools: Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/state.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/status.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/wait.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/stop.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Read(~/.nflow/**) SendMessage
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/state.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/state.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/status.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/status.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/wait.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/wait.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/stop.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/stop.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Read(~/.nflow/**) SendMessage
 ---
 
 # Leader — start and manage one worker per worktree
@@ -16,7 +16,7 @@ The leader starts and manages one background `/nflow:build` session per workspac
 
 ## State
 
-!`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/state.py ${CLAUDE_SESSION_ID} $0`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/state.py" ${CLAUDE_SESSION_ID} $0`
 
 The state has `key` and `status`: `leader`, `finished`, and `workspaces`. Each workspace has `name`, `branch`, `base`, `worktree`, `tasks`, `followups`, `state`, `runnable`, `uncommitted`, `attach` and `worker` (`id`, `name`, `session`, `pid`, `status`, or null). The `state` of a workspace is one of `done`, `stopped`, `waiting_base`, `no_worktree`, `idle`, `unknown`, `running`, `parked`, `needs_user`, `resting`. If the state has `error`, go to step 1.
 
@@ -46,13 +46,13 @@ If the state has `error`, print its `message` and `hint`, then handle its `code`
 Start the watcher first, then run `start.py`. The watcher must already run when `start.py` begins, so a journal event written in between is not missed. Run this with the Bash tool and `run_in_background: true`:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/wait.py <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/wait.py" <key>
 ```
 
 Then run:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py" <key>
 ```
 
 It prints one JSON line per workspace: `workspace`, `action`, and sometimes `id`, `reason`, `hint` and `message`. Print one line per workspace with its `action`. For a worker with an `id`, add `claude attach <id>`.
@@ -85,9 +85,9 @@ If `wait.py` exits non-zero, handle the code per Error codes and do not restart 
 
 ### 4. User requests
 
-- `status` runs `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/status.py <key>`.
-- `start <workspace>` runs `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py <key> <workspace>`.
-- `stop <workspace>` runs `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/stop.py <key> <workspace>`. This is how a worker is stopped.
+- `status` runs `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/status.py" <key>`.
+- `start <workspace>` runs `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py" <key> <workspace>`.
+- `stop <workspace>` runs `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/stop.py" <key> <workspace>`. This is how a worker is stopped.
 - A message for a worker is sent with the SendMessage tool to the worker's `name` from `status.py`. Send the text only. SendMessage only relays the `message` a script printed or answers a worker's question. New work never goes by message alone: it always goes through `add.py` first.
 
 A worker's AskUserQuestion dialog or permission prompt cannot be answered this way: print its `attach` command.
@@ -97,10 +97,10 @@ Any other request from the user, in any state of the key (running or finished), 
 - The request does not conflict with the prd (an enhancement, a simplify, a fix, creating the PRs). Add a follow-up task to the workspace `<WS>` it belongs to:
 
   ```
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py <key> --workspace <WS> --title ... --why '<the user's words, with any approval they gave>'
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" <key> --workspace <WS> --title ... --why '<the user's words, with any approval they gave>'
   ```
 
-  Copy the user's request into `--why`, with any approval the user gave, in single quotes. Write each `'` inside it as `’` (U+2019). Then start `wait.py <key>` in the background when none is running, then run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py <key> <WS>` and send the printed `message` as in step 2.
+  Copy the user's request into `--why`, with any approval the user gave, in single quotes. Write each `'` inside it as `’` (U+2019). Then start `wait.py <key>` in the background when none is running, then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/leader/start.py" <key> <WS>` and send the printed `message` as in step 2.
 - The request conflicts with the prd (it changes the prd's Goal, Scope, an AC or the Approach). Stop and tell the user to run `/nflow:brainstorm <key>`.
 
 ### 5. Finished

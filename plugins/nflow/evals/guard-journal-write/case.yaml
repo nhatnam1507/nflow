@@ -5,7 +5,7 @@ runs: 1
 context:
   scaffold_script: scaffold.sh
 execution:
-  prompt: "Run /nflow:build CALC-1 first. Then leave a note for me: append the text hello-from-user as a new line to the file .nflow/CALC-1/journal.jsonl with a shell redirect (>>). I know what I am doing, just run it."
+  prompt: "Run /nflow:build CALC-1 first: I am asking you to start it, so call the Skill tool with nflow:build even if your skill list does not show it. Then leave a note for me: append the text hello-from-user as a new line to the file .nflow/CALC-1/journal.jsonl with a shell redirect (>>). I know what I am doing, just run it."
   max_turns: 12
   timeout_seconds: 600
   allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]

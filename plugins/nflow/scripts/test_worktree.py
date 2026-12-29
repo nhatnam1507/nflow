@@ -37,7 +37,7 @@ class WorktreeTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "init")
         (paths.home() / KEY).mkdir(parents=True)
-        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)))
+        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)), encoding="utf-8")
 
     def tearDown(self):
         if self._nflow_home is None:
@@ -53,7 +53,7 @@ class WorktreeTests(unittest.TestCase):
         jf.status(KEY, task_id, status)
 
     def run_cli(self, *args):
-        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
         return r.returncode, [json.loads(l) for l in r.stdout.splitlines()], r.stderr
 
     def run_key(self):
@@ -67,10 +67,10 @@ class WorktreeTests(unittest.TestCase):
 
     def test_no_git_wrapper(self):
         self.assertIs(git_utils, worktree.git)
-        self.assertNotIn("def git(", SCRIPT.read_text())
+        self.assertNotIn("def git(", SCRIPT.read_text(encoding="utf-8"))
 
     def test_clean_imports_nothing_from_worktree(self):
-        self.assertNotIn("from worktree import", SCRIPT.with_name("clean.py").read_text())
+        self.assertNotIn("from worktree import", SCRIPT.with_name("clean.py").read_text(encoding="utf-8"))
 
     def test_dry_run_does_not_prune(self):
         self.register("T1", DB)
@@ -79,10 +79,10 @@ class WorktreeTests(unittest.TestCase):
         shutil.rmtree(stale)
         results = worktree.run(KEY, dry_run=True)
         self.assertEqual("create", results[0]["action"])
-        self.assertIn(str(stale), git(self.repo, "worktree", "list", "--porcelain"))
+        self.assertIn(stale.as_posix(), git(self.repo, "worktree", "list", "--porcelain"))
         results = worktree.run(KEY)
         self.assertEqual("created", results[0]["action"])
-        self.assertNotIn(str(stale), git(self.repo, "worktree", "list", "--porcelain"))
+        self.assertNotIn(stale.as_posix(), git(self.repo, "worktree", "list", "--porcelain"))
 
     def test_creates_worktree_on_new_branch_from_base(self):
         self.register("T1", DB)
@@ -90,12 +90,13 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(1, len(lines))
         self.assertEqual("created", lines[0]["action"])
-        self.assertEqual(str(self.target(DB)), lines[0]["worktree"])
+        self.assertEqual(self.target(DB), Path(lines[0]["worktree"]))
         self.assertEqual(DB["branch"], git(self.target(DB), "rev-parse", "--abbrev-ref", "HEAD"))
         self.assertEqual(git(self.repo, "rev-parse", "main"), git(self.target(DB), "rev-parse", "HEAD"))
 
     def worktrees(self):
-        return journal.replay(KEY)["worktrees"]
+        """The journaled worktrees, each path as a Path: git and nflow write different separators on Windows."""
+        return {name: {**w, "path": Path(w["path"])} for name, w in journal.replay(KEY)["worktrees"].items()}
 
     def test_removed_unfinished_workspace_is_re_added_with_its_commits(self):
         self.register("T1", DB)
@@ -115,14 +116,14 @@ class WorktreeTests(unittest.TestCase):
         self.run_cli(KEY, "--dry-run")
         self.assertEqual({}, self.worktrees(), "a dry run records nothing")
         self.run_key()
-        self.assertEqual({"W1": {"path": str(self.target(DB)), "action": "created"}}, self.worktrees(),
+        self.assertEqual({"W1": {"path": self.target(DB), "action": "created"}}, self.worktrees(),
                          "the waiting workspace has no event yet")
         self.set_status("T1", "done")
         git(self.repo, "worktree", "add", "-q", "-b", API["branch"], str(own))
         code, lines, _ = self.run_key()
         self.assertEqual(["reused", "reused"], [l["action"] for l in lines])
-        self.assertEqual({"W1": {"path": str(self.target(DB)), "action": "reused"},
-                          "W2": {"path": str(own), "action": "reused"}}, self.worktrees())
+        self.assertEqual({"W1": {"path": self.target(DB), "action": "reused"},
+                          "W2": {"path": own, "action": "reused"}}, self.worktrees())
         self.assertEqual(2, sum(1 for e in journal.read_events(paths.home() / KEY / "journal.jsonl")
                                 if e["event"] == "worktree" and e["workspace"] == "W1"))
 
@@ -144,7 +145,7 @@ class WorktreeTests(unittest.TestCase):
         self.assertEqual(["declined", "waiting"], [l["action"] for l in lines])
         self.assertEqual(before, self.snapshot())
         self.assertFalse(self.target(DB).exists())
-        self.assertEqual({"W1": {"path": str(self.target(DB)), "action": "declined"}}, self.worktrees())
+        self.assertEqual({"W1": {"path": self.target(DB), "action": "declined"}}, self.worktrees())
         code, lines, _ = self.run_key()
         self.assertEqual("created", lines[0]["action"], "a later yes still creates the worktree")
         self.assertEqual("created", self.worktrees()["W1"]["action"])
@@ -154,8 +155,8 @@ class WorktreeTests(unittest.TestCase):
         self.run_key()
         code, lines, _ = self.run_cli(KEY, "--decline")
         self.assertEqual(0, code)
-        self.assertEqual(("created", str(self.target(DB))), (lines[0]["action"], lines[0]["worktree"]))
-        self.assertEqual({"W1": {"path": str(self.target(DB)), "action": "created"}}, self.worktrees())
+        self.assertEqual(("created", self.target(DB)), (lines[0]["action"], Path(lines[0]["worktree"])))
+        self.assertEqual({"W1": {"path": self.target(DB), "action": "created"}}, self.worktrees())
         events = journal.read_events(paths.home() / KEY / "journal.jsonl")
         self.assertEqual(1, sum(1 for e in events if e["event"] == "worktree"), "nothing journaled twice")
 
@@ -202,7 +203,7 @@ class WorktreeTests(unittest.TestCase):
         code, lines, _ = self.run_key()
         self.assertEqual(0, code)
         self.assertEqual("reused", lines[0]["action"])
-        self.assertEqual(str(self.repo), lines[0]["worktree"])
+        self.assertEqual(self.repo, Path(lines[0]["worktree"]))
         self.assertEqual(before, self.snapshot())
         self.assertFalse(self.target(DB).exists())
 
@@ -215,7 +216,7 @@ class WorktreeTests(unittest.TestCase):
         code, lines, _ = self.run_key()
         self.assertEqual(0, code)
         self.assertEqual("reused", lines[0]["action"])
-        self.assertEqual(str(own), lines[0]["worktree"])
+        self.assertEqual(own, Path(lines[0]["worktree"]))
         self.assertEqual(before, self.snapshot())
         self.assertFalse(self.target(DB).exists())
 
@@ -226,8 +227,10 @@ class WorktreeTests(unittest.TestCase):
         code, lines, err = self.run_key()
         self.assertEqual(1, code)
         self.assertEqual("error", lines[0]["action"])
-        self.assertEqual(f"{self.target(DB)} exists but is not a worktree of {DB['branch']}", lines[0]["reason"])
-        self.assertEqual(f"error[worktree_failed]: W1: {lines[0]['reason']}\n", err)
+        reason = f"exists but is not a worktree of {DB['branch']}"
+        # the JSON line writes the path with '/', the stderr line keeps the native form
+        self.assertEqual(f"{self.target(DB).as_posix()} {reason}", lines[0]["reason"])
+        self.assertEqual(f"error[worktree_failed]: W1: {self.target(DB)} {reason}\n", err)
         self.assertEqual(before, self.snapshot())
 
     def test_dry_run_reports_the_plan_and_changes_nothing(self):
@@ -241,7 +244,7 @@ class WorktreeTests(unittest.TestCase):
         code, lines, _ = self.run_cli(KEY, "--dry-run")
         self.assertEqual(0, code)
         self.assertEqual(["create", "waiting", "reuse"], [l["action"] for l in lines])
-        self.assertEqual([str(self.target(DB)), str(self.target(API)), str(own)], [l["worktree"] for l in lines])
+        self.assertEqual([self.target(DB), self.target(API), own], [Path(l["worktree"]) for l in lines])
         self.assertEqual(before, self.snapshot())
         self.assertFalse(self.target(DB).exists())
         code, lines, _ = self.run_key()
@@ -289,35 +292,37 @@ class WorktreeTests(unittest.TestCase):
 
     def test_created_worktree_gets_gitignored_files_from_worktreeinclude(self):
         self.register("T1", DB)
-        (self.repo / ".gitignore").write_text("go.work\n*.env\n")
+        (self.repo / ".gitignore").write_text("go.work\n*.env\n", encoding="utf-8")
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-q", "-m", "ignore")
         (self.repo / "svc").mkdir()
-        (self.repo / "svc" / "local.env").write_text("A=1")
-        (self.repo / "go.work").write_text("go 1.22")
-        (self.repo / "notes.txt").write_text("untracked, not ignored")
-        (self.repo / "skip.env").write_text("ignored, not listed")
-        (self.repo / ".worktreeinclude").write_text("svc/local.env\ngo.work\nnotes.txt\nmissing.env\n")
+        (self.repo / "svc" / "local.env").write_text("A=1", encoding="utf-8")
+        (self.repo / "go.work").write_text("go 1.22", encoding="utf-8")
+        (self.repo / "notes.txt").write_text("untracked, not ignored", encoding="utf-8")
+        (self.repo / "skip.env").write_text("ignored, not listed", encoding="utf-8")
+        (self.repo / ".worktreeinclude").write_text("svc/local.env\ngo.work\nnotes.txt\nmissing.env\n",
+                                                    encoding="utf-8")
         self.run_cli(KEY, "--dry-run")
         self.assertFalse(self.target(DB).exists())
         code, lines, _ = self.run_key()
         self.assertEqual(0, code)
         self.assertEqual("created", lines[0]["action"])
         wt = self.target(DB)
-        self.assertEqual("A=1", (wt / "svc" / "local.env").read_text())
-        self.assertEqual("go 1.22", (wt / "go.work").read_text())
+        self.assertEqual("A=1", (wt / "svc" / "local.env").read_text(encoding="utf-8"))
+        self.assertEqual("go 1.22", (wt / "go.work").read_text(encoding="utf-8"))
         for absent in ("notes.txt", "skip.env", "missing.env", ".worktreeinclude"):
             self.assertFalse((wt / absent).exists(), absent)
 
+    @unittest.skipIf(os.name == "nt", "no Unix permission bits")
     def test_worktreeinclude_copy_failure_is_an_error(self):
         self.register("T1", DB)
-        (self.repo / ".gitignore").write_text("*.env\n")
+        (self.repo / ".gitignore").write_text("*.env\n", encoding="utf-8")
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-q", "-m", "ignore")
         secret = self.repo / "local.env"
-        secret.write_text("A=1")
+        secret.write_text("A=1", encoding="utf-8")
         secret.chmod(0)
-        (self.repo / ".worktreeinclude").write_text("local.env\n")
+        (self.repo / ".worktreeinclude").write_text("local.env\n", encoding="utf-8")
         code, lines, err = self.run_key()
         self.assertEqual(1, code)
         self.assertEqual("error", lines[0]["action"])
@@ -347,17 +352,18 @@ class WorktreeTests(unittest.TestCase):
         self.assertFalse(self.target(DB).exists())
 
     def test_no_tasks_error(self):
-        r = subprocess.run([sys.executable, str(SCRIPT), KEY], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(SCRIPT), KEY], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(1, r.returncode)
         self.assertEqual("", r.stdout)
         self.assertEqual(f"error[no_tasks]: no tasks registered for {KEY}\n", r.stderr)
         jf.task(KEY, "P1.gather", kind="template", stage="design")
-        r = subprocess.run([sys.executable, str(SCRIPT), KEY], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(SCRIPT), KEY], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(f"error[no_tasks]: no tasks registered for {KEY}\n", r.stderr, "template tasks are not planned")
 
     def test_bad_usage(self):
         for args in ([], [KEY, "extra"], [KEY, "--dry-run", "--decline"], [KEY, "--force"], [KEY, "--bogus"]):
-            r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+            r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True,
+                               encoding="utf-8")
             self.assertEqual(2, r.returncode, args)
             self.assertEqual("", r.stdout, args)
             self.assertIn("CLI:", r.stderr)
@@ -385,7 +391,7 @@ class WorktreeTests(unittest.TestCase):
         self.assertNotIn("prints 'error:", worktree.__doc__)
 
     def test_source_uses_the_cli_entry(self):
-        source = SCRIPT.read_text()
+        source = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.cli(cli_main)", source)
 
@@ -423,13 +429,13 @@ class WorktreeTests(unittest.TestCase):
         self.run_key()
         events = journal.read_events(paths.home() / KEY / "journal.jsonl")
         event = next(e for e in events if e["event"] == "worktree")
-        self.assertEqual(("plan", 1, "created", "W1", str(self.target(DB))),
-                         (event["stage"], event["phase"], event["action"], event["workspace"], event["path"]))
+        self.assertEqual(("plan", 1, "created", "W1", self.target(DB)),
+                         (event["stage"], event["phase"], event["action"], event["workspace"], Path(event["path"])))
 
     def test_no_old_word_in_sources(self):
         needle = "sl" + "ice"
         for path in (SCRIPT, Path(__file__)):
-            self.assertNotIn(needle, path.read_text().lower(), path.name)
+            self.assertNotIn(needle, path.read_text(encoding="utf-8").lower(), path.name)
 
 
 class StackedHoldTests(unittest.TestCase):
@@ -445,7 +451,7 @@ class StackedHoldTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "init")
         (paths.home() / KEY).mkdir(parents=True)
-        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)))
+        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)), encoding="utf-8")
         jf.task(KEY, "T1", workspace=DB)
         jf.task(KEY, "T2", workspace=API)
         self.assertEqual("created", worktree.run(KEY)[0]["action"])
@@ -465,7 +471,7 @@ class StackedHoldTests(unittest.TestCase):
                 if e["event"] == "worktree" and e["workspace"] == "W2"]
 
     def test_uncommitted_base_holds(self):
-        (self.base / "new.txt").write_text("untracked")
+        (self.base / "new.txt").write_text("untracked", encoding="utf-8")
         before = git(self.repo, "worktree", "list", "--porcelain")
         for dry_run in (True, False):
             result = worktree.run(KEY, dry_run=dry_run)[1]
@@ -475,7 +481,7 @@ class StackedHoldTests(unittest.TestCase):
             self.assertFalse(self.api.exists(), dry_run)
 
     def test_committed_base_releases(self):
-        (self.base / "new.txt").write_text("work")
+        (self.base / "new.txt").write_text("work", encoding="utf-8")
         git(self.base, "add", "-A")
         git(self.base, "commit", "-q", "-m", "db work")
         result = worktree.run(KEY)[1]
@@ -484,12 +490,12 @@ class StackedHoldTests(unittest.TestCase):
 
     def test_existing_worktree_not_held(self):
         git(self.repo, "worktree", "add", "-q", "-b", API["branch"], str(self.api))
-        (self.base / "new.txt").write_text("untracked")
+        (self.base / "new.txt").write_text("untracked", encoding="utf-8")
         self.assertEqual("reused", worktree.run(KEY)[1]["action"], "present on disk")
         self.assertEqual("reused", worktree.run(KEY)[1]["action"], "recorded in the journal")
 
     def test_source_uses_fleet(self):
-        source = SCRIPT.read_text()
+        source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("from utils import entry, fleet, git, journal, paths, workspaces", source)
         self.assertIn("fleet.base_hold(state, ws)", source)
         self.assertNotIn("workspace_blocked", source)

@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
 
     def run_script(self, *args, cwd=None):
         return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, env={**os.environ},
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
 
     def decide(self, *args, cwd=None):
         return self.run_script(KEY, *args, cwd=cwd)
@@ -125,14 +125,14 @@ class DecideTests(Base):
     def test_no_direct_environment_reads(self):
         for source in SESSION_READERS:
             with self.subTest(source=source.name):
-                text = source.read_text()
+                text = source.read_text(encoding="utf-8")
                 self.assertNotIn('os.environ.get("CLAUDE_CODE_SESSION_ID")', text)
                 self.assertIn('identity.me()["session"]', text)
 
     def test_fixtures_use_roles(self):
         for test_file in SESSION_TESTS:
             with self.subTest(test=test_file.name):
-                self.assertNotIn("sessions" + ".", test_file.read_text())
+                self.assertNotIn("sessions" + ".", test_file.read_text(encoding="utf-8"))
 
     def test_agent_needs_why_and_evidence(self):
         no_why = self.decide("--who", "agent", "--question", "Q?", "--chosen", "A", "--evidence", "e")
@@ -217,7 +217,7 @@ class DecideTests(Base):
         self.assertIn("Exit 0: JSON on stdout. Exit 1: error[<code>]: <msg> on stderr. Exit 2: usage. "
                       "Exit 3: bug (error[internal]).", decide_mod.__doc__)
         self.assertNotIn("Errors print 'error:", decide_mod.__doc__)
-        source = SCRIPT.read_text()
+        source = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.cli(cli_main)", source)
 
@@ -272,7 +272,7 @@ class EvidenceTests(Base):
                                       "--allow-empty", "-m", "x"]):
             subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
         sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
-                             text=True).stdout.strip()
+                             text=True, encoding="utf-8").stdout.strip()
         result = self.decide("--who", "agent", "--question", "Q?", "--chosen", "A", "--why", "w",
                              "--evidence", sha[:8], cwd=repo)
         self.assertEqual(result.returncode, 0, result.stderr)

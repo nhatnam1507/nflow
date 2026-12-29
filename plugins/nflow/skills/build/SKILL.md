@@ -7,7 +7,7 @@ description: >
 compatibility: Designed for Claude Code (uses AskUserQuestion and Agent tools). Needs python3 and the engineer and code-reviewer agents from the same plugin; tasks come from its brainstorm skill.
 argument-hint: "<key> [workspace]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/claim.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/show.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/finish.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/state.py *) Bash(git rev-parse --abbrev-ref HEAD) Read(~/.nflow/**)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/claim.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/claim.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/show.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/show.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/finish.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/finish.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/state.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/state.py *) Bash(git rev-parse --abbrev-ref HEAD) Read(~/.nflow/**)
 ---
 
 # Build — gate-first task executor
@@ -21,13 +21,13 @@ Four principles shape everything below:
 3. **Engineers write, the main window verifies.** Engineer agents lack shell access — a verification claim from an agent that can't execute anything is noise. All execution and judgment stay in the main window; verification runs once.
 4. **Every decision is recorded.** A decision the main window takes while working (a choice between options, a fix it picks, a reading of an unclear spec) is written with `decide.py`:
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who agent --question "<q>" --chosen "<c>" --why "<w>" --evidence "<e>" [--tasks T2]
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who agent --question "<q>" --chosen "<c>" --why "<w>" --evidence "<e>" [--tasks T2]
    ```
    A decision the user types in plain text is recorded with `decide.py <key> --who user --prompt last --question "<q>" --chosen "<c>"`. Only prompts typed after this skill started are recorded (the session's record is the nflow mode), so `--prompt last` is refused with `error[no_prompt]` when the answer came in the prompt that started the skill. Then ask the user to send the answer again in a new message, stop, and record it from that reply. AskUserQuestion answers and the `Decision:` lines in engineer and code-reviewer reports are recorded by hooks; don't record them again.
 
 ## State
 
-!`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/state.py ${CLAUDE_SESSION_ID} $ARGUMENTS`
+!`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/state.py" ${CLAUDE_SESSION_ID} $ARGUMENTS`
 
 Read from disk when this skill started: `key`, `workspace`, the current `branch`, the first `gate` result and `next` (trust it over memory). If the state has `error`, print its `message` and `hint` and stop. `next` is `{step, blocking, tasks}`: `step` is the step to work on, `blocking` says what holds it, and `tasks` lists the ready tasks of the workspace — planned tasks `T<n>`, and `P<N>.verify.<workspace>` when it is the only one ready — template tasks first. Hooks keep this session on track: after compaction they repeat the next step, and the session can't stop while a returned task, a stale claim or a ready task of this workspace waits, or the blocking `Do <ids> now` step of a background worker is open. `state.py` also writes this session's record, `~/.nflow/<key>/sessions/worker-<workspace>.json`.
 
@@ -71,7 +71,7 @@ No tasks yet? Run /nflow:brainstorm [key] first.
 Every entry, fresh or resumed, goes through the gate (`gate.py`). The state above holds the first result as `gate`; run it again whenever this skill says so:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py <key>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" <key>
 ```
 
 Add `--workspace <name>` when a workspace argument was given. It prints `{ok, reason, ready, recheck, stale, own, finished, tasks, workspaces, replan_hint}`. `ready` is a list of task ids: the claimable planned tasks, and also the verify task when it is the only one ready. `recheck`, `stale` and `own` are lists of task objects (each with an `id`, `status` and `claim`), not ids. `recheck` holds the planned tasks that are `in_progress` or `returned`. `stale` lists the `in_progress` tasks whose claiming process is gone (they are also in `recheck`). `own` lists the `in_progress` tasks this session claimed (same session id, or this claude process: a `/clear` keeps the process). `tasks` maps each task id to its task: an `id`, a `status`, a `kind` (`planned`, `followup` or `template`) and a `claim` (`{session, pid, cwd, ts}` for an `in_progress` task, else null). `replan_hint` is empty unless two or more follow-up tasks fix one planned task (see step 6). Each `workspaces` entry is `{name, repo, branch, base, worktree}`. The `worktree` is the checkout `worktree.py` recorded for that workspace (a reused checkout can be the repo itself), else `<NFLOW_HOME>/worktrees/<repo>/<branch with / replaced by ->` (default `~/.nflow/worktrees/`); the gate prints it, never compute it.
@@ -85,7 +85,7 @@ Handle the result in this order:
 4. Otherwise resolve the session's workspace:
    - A workspace argument was given: that is the session's workspace.
    - No argument: the state's `workspace` is the entry whose branch this checkout has, else the only entry in `workspaces`.
-   - No argument and `workspace` is null (two or more entries, and this branch belongs to none): **stop**. List every workspace as `<name> — branch <branch> — worktree <worktree>`. Tell the user to start a session with `cd <worktree> && claude` and run `/nflow:build <key> <name>`. Mention that `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py <key>` creates missing worktrees. Don't claim anything.
+   - No argument and `workspace` is null (two or more entries, and this branch belongs to none): **stop**. List every workspace as `<name> — branch <branch> — worktree <worktree>`. Tell the user to start a session with `cd "<worktree>" && claude` and run `/nflow:build <key> <name>`. Mention that `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key>` creates missing worktrees. Don't claim anything.
 
 A workspace whose `base` is another workspace (`W<n>`) is stacked: its tasks stay out of `ready`, and `claim.py` refuses them until every planned task of the base workspace is `done` or `dropped`.
 
@@ -97,27 +97,27 @@ With the session's workspace known, run:
 git rev-parse --abbrev-ref HEAD
 ```
 
-If it differs from that workspace's `branch`, **stop**. Print the expected branch, the current branch and the workspace's `worktree` path from the gate output. Tell the user to start the session there (`cd <worktree> && claude`, then `/nflow:build <key> [<name>]`), and to run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py <key>` first if that directory does not exist. Make no claim and launch no engineer.
+If it differs from that workspace's `branch`, **stop**. Print the expected branch, the current branch and the workspace's `worktree` path from the gate output. Tell the user to start the session there (`cd "<worktree>" && claude`, then `/nflow:build <key> [<name>]`), and to run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key>` first if that directory does not exist. Make no claim and launch no engineer.
 
 This check is a fast fail only: `claim.py` enforces the same rule and answers `claimed: false` on a mismatch.
 
 ### Continue
 
-Get the dir with `dir=$(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py <key>)`, then read `<dir>/prd.md`. From here on, every `gate.py` call passes `--workspace <name>` (the session's workspace), so `ready` and `recheck` hold only that workspace's tasks.
+Get the dir with `dir=$(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" <key>)`, then read `<dir>/prd.md`. From here on, every `gate.py` call passes `--workspace <name>` (the session's workspace), so `ready` and `recheck` hold only that workspace's tasks.
 
 Resolve each `Changes` path against the root of the current checkout (`git rev-parse --show-toplevel`), not against the main-checkout path in the prd's `- Repo:` lines; give engineers absolute paths under that root. Formats are in `${CLAUDE_PLUGIN_ROOT}/skills/brainstorm/references/prd-format.md` and `task-format.md` — read them only if a section is missing or unclear.
 
 ## 3. Resume
 
-Run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py <key> --workspace <name>` and handle each task in `recheck` (use its `id`) by its case. `stale` and `own` hold task objects too, so match them by `id`:
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/gate.py" <key> --workspace <name>` and handle each task in `recheck` (use its `id`) by its case. `stale` and `own` hold task objects too, so match them by `id`:
 
 1. `returned`, or in the gate's `stale` (an `in_progress` task whose claiming process is gone): read its task file (`<dir>/tasks/<id>.md`) and the actual `git diff` in this checkout. If the work looks complete, run the task check and launch the `nflow:code-reviewer` agent as in step 4; `done` needs its PASS verdict. Then run one of the two commands below.
 2. `in_progress`, not in `stale`, and in the gate's `own` (claimed by this session): handle it like case 1.
 3. `in_progress` and in neither `stale` nor `own` (another session's claim, or an unknown one): make no status change. Tell the user which session holds it (the claim's `session`, `pid` and `cwd`) and leave it alone. If the user says that session is gone, `set_status.py <key> <id> pending` resets it.
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <id> done --note "<check and result>"   # complete, after a PASS review
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <id> pending   # redo
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <id> done --note "<check and result>"   # complete, after a PASS review
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <id> pending   # redo
 ```
 
 Never re-launch an engineer for a `done` task.
@@ -128,7 +128,7 @@ While the gate (`gate.py <key> --workspace <name>`) reports ready planned tasks 
 
 1. Claim each ready planned task:
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/claim.py <key> <T<n>>
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/claim.py" <key> <T<n>>
    ```
    It prints `{id, status, claimed[, code, reason]}`. With `claimed: false` and `code` `wrong_branch`, `wrong_repo` or `not_a_checkout`, **stop** and repeat the branch-check message above (expected branch, current branch, `worktree`, how to start the session there). With any other `code` (`not_claimable`, `waiting_on_tasks`, `waiting_on_base`, `no_workspace`), skip that task: someone else has it or its dependencies changed. `claim.py` refuses follow-up and template tasks (exit 1 with `error[not_claimable]`); never try to claim them (follow-ups: step 6, verify task: step 5).
 2. Launch one engineer agent per claimed task with `run_in_background: true`. File-disjoint tasks go **in a single message**.
@@ -168,9 +168,9 @@ Integration, one task at a time as its engineer returns:
 4. Set the status:
 
 ```
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <T<n>> done --note "<check and result>"
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <T<n>> pending
-python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <T<n>> blocked --note "<why>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <T<n>> done --note "<check and result>"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <T<n>> pending
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <T<n>> blocked --note "<why>"
 ```
 
 - `done` only after `Verdict: PASS`, right after the check and before touching the next task. The `--note` is the check you ran and its result, e.g. `go build ./calc: ok`, or `read: calc/add.go, calc/sub.go` when no command applies.
@@ -194,11 +194,11 @@ One full pass in the main window, in this checkout, after all of the session wor
 3. Unit + integration suites — when the prd header has a `- Verify: <repo name> <command>` line for the session's repo (the workspace's repo), run its command from the checkout root (`git rev-parse --show-toplevel`); otherwise run the project's gate, e.g. `make pre-push`.
 4. Prd conformance:
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py --stage build <dir>/prd.md
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" --stage build "<dir>/prd.md"
    ```
 5. Close the workspace (no claim, no code review):
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> P<N>.verify.<workspace> done --note "<the verify commands and results>"
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.verify.<workspace> done --note "<the verify commands and results>"
    ```
    It is refused while a planned task of the workspace is not `done` or `dropped`.
 
@@ -209,21 +209,21 @@ On failure, diagnose. Before chasing it, check whether this workspace's changes 
 - Step 5 passes, so every `AC-n` maps to an existing, passing test — or the failures are stated plainly.
 - Follow-up tasks. Fixes found at verify or review that do not reopen a planned task are recorded, then done:
   ```
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py <key> --title "<t>" --why "<w>" [--fixes T2,T3] [--evidence <commit>]
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py <key> <T<n>> done --note "<text>" --evidence <commit>
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" <key> --title "<t>" --why "<w>" [--fixes T2,T3] [--evidence <commit>]
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> <T<n>> done --note "<text>" --evidence <commit>
   ```
   `add.py` prints `{"task": "T<n>"}`. The `## Why` of a follow-up task holds the request. An approval written there (for example "create the PR, do not ask") is not asked again. A follow-up task is verified before it is closed: after its change, run step 5 items 1 to 3 again, and name the commands and their results in the `done --note`. It is closed with the second command: no claim, no code review. Follow-up tasks are never claimed. `<commit>` is the commit that holds the fix, and `done` is refused without it. This skill commits only when `next` is a commit case of `## State` (the commit step in either text, or the `Do <ids> now` step); otherwise it does not commit: while the fix is uncommitted, add the task without `--evidence` and leave it `pending`; step 5 of `/nflow:commit` closes it with the commit. An open follow-up task makes `finish.py` refuse.
 - When the gate's `replan_hint` is not empty (two or more follow-up tasks fix one planned task), tell the user to consider a new phase with `/nflow:brainstorm <key>`.
 - Check that the key is finished (`finish.py` writes nothing):
   ```
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/finish.py <key>
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/finish.py" <key>
   ```
   It succeeds only when every planned and follow-up task is `done` or `dropped` and every verify task is `done`.
   - It succeeds (every workspace is done): confirm the key directory is consistent:
     ```
-    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py --stage review <dir>/prd.md
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/validate_prd.py" --stage review "<dir>/prd.md"
     ```
   - It refuses with `error[open_tasks]` (exit 1) because other workspaces still have open tasks: skip `finish.py` and `validate_prd.py --stage review`, tell the user which workspaces remain, and say this workspace is done. If it refuses for this workspace's own tasks, resolve those first; for a follow-up task that waits for its commit, tell the user that `/nflow:commit` closes it and that `finish.py` can run after that.
-- When some other workspace's `base` equals the session's workspace name and all of the session's workspace planned tasks are `done` or `dropped`, tell the user to run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py <key>` to create the now-eligible stacked worktree.
+- When some other workspace's `base` equals the session's workspace name and all of the session's workspace planned tasks are `done` or `dropped`, tell the user to run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key>` to create the now-eligible stacked worktree.
 - Summarize for the user: what was built, verification results (state failures plainly if any remain), decisions recorded, and anything they should know.
 - Run `state.py` again. If `next` is the commit step (either text) or the `Do <ids> now` step, follow it as in `## State`. Otherwise offer `/nflow:commit` and `/nflow:pr` as next steps — don't run them.

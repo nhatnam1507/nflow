@@ -4,8 +4,10 @@ NFLOW_CLAUDE names the binary to run (tests point it at fake_claude.py's fake); 
 A failed binary, a missing binary or a listing that is not a JSON list is NflowError("claude_failed").
 """
 import json
+import ntpath
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -18,10 +20,24 @@ UNTRUSTED = "Workspace not trusted"
 POLL_SECONDS = 0.5
 START_SECONDS = 30
 BACKGROUNDED = re.compile(r"backgrounded\s*·\s*(\S+)\s*·")
+_WINDOWS = os.name == "nt"
 
 
 def binary():
     return os.environ.get("NFLOW_CLAUDE") or "claude"
+
+
+def _on_path(name):
+    """The file that the bare command `name` starts on Windows, from PATH alone. Windows and shutil.which look in
+    the current folder first, where a repository could hold its own claude.cmd; which does so
+    even with a path argument."""
+    suffixes = [s.lower() for s in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if s]
+    names = [name] if os.path.splitext(name)[1].lower() in suffixes else [name + s for s in suffixes]
+    folders = [folder.strip('"') for folder in os.environ.get("PATH", "").split(os.pathsep)]
+    for file in (os.path.join(folder, n) for folder in folders if os.path.isabs(folder) for n in names):
+        if os.path.isfile(file):
+            return file
+    raise NflowError("claude_failed", f"{name} is not on PATH")
 
 
 def _trace(args, exit, stderr, start):
@@ -36,8 +52,12 @@ def _trace(args, exit, stderr, start):
 
 def _run(args, cwd=None):
     start = time.monotonic()
+    program = binary()
+    if _WINDOWS:
+        # Windows process creation does not find a `claude.cmd` shim by its bare name.
+        program = (shutil.which(program) or program) if ntpath.dirname(program) else _on_path(program)
     try:
-        done = subprocess.run([binary(), *args], capture_output=True, text=True, cwd=cwd)
+        done = subprocess.run([program, *args], capture_output=True, text=True, encoding="utf-8", cwd=cwd)
     except OSError as e:
         _trace(args, None, str(e), start)
         raise NflowError("claude_failed", str(e))

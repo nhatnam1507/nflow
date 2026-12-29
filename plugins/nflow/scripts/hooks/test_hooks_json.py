@@ -12,7 +12,7 @@ def command(script):
 
 class HooksJsonTests(unittest.TestCase):
     def setUp(self):
-        self.hooks = json.loads(HOOKS_JSON.read_text())["hooks"]
+        self.hooks = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
 
     def test_user_prompt_submit(self):
         self.assertEqual([{"hooks": [command("user_prompt.py")]}], self.hooks["UserPromptSubmit"])
@@ -52,7 +52,7 @@ class HooksJsonTests(unittest.TestCase):
         self.assertEqual([{"hooks": [command("session_start.py")]}], self.hooks["SessionStart"])
         self.assertEqual(
             [
-                {"matcher": "Edit|Write|Bash", "hooks": [command("guard.py")]},
+                {"matcher": "Edit|Write|Bash|PowerShell","hooks": [command("guard.py")]},
                 {
                     "matcher": "Edit|Write",
                     "hooks": [

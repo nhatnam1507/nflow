@@ -118,7 +118,7 @@ class ArchiveTests(ArchiveBase):
         with self.subTest("existing archive"):
             self.reset()
             self.ready()
-            (self.dir / "prd-p1.md").write_text("old\n")
+            (self.dir / "prd-p1.md").write_text("old\n", encoding="utf-8")
             self.assertRefused("archive_exists", r"prd-p1\.md already exists")
         for kind in ("plan", "dir", "prd"):
             with self.subTest(f"old layout {kind}"):
@@ -132,7 +132,7 @@ class ArchiveTests(ArchiveBase):
     def test_closes_phase(self):
         self.ready()
         (self.dir / "tasks").mkdir()
-        (self.dir / "tasks" / "T1.md").write_text("# T1 — t\n")
+        (self.dir / "tasks" / "T1.md").write_text("# T1 — t\n", encoding="utf-8")
         before_journal = (self.dir / "journal.jsonl").read_bytes()
         before_prd = self.prd.read_bytes()
 
@@ -140,7 +140,7 @@ class ArchiveTests(ArchiveBase):
 
         self.assertEqual(before_prd, (self.dir / "prd-p1.md").read_bytes())
         self.assertEqual(before_prd, self.prd.read_bytes())
-        self.assertEqual("# T1 — t\n", (self.dir / "tasks" / "T1.md").read_text())
+        self.assertEqual("# T1 — t\n", (self.dir / "tasks" / "T1.md").read_text(encoding="utf-8"))
         journal_bytes = (self.dir / "journal.jsonl").read_bytes()
         self.assertTrue(journal_bytes.startswith(before_journal))
         closed = self.events()[-1]
@@ -204,20 +204,20 @@ class ArchiveTests(ArchiveBase):
     def test_seal_calls_skip_entries_already_sealed(self):
         self.ready()
         archive_mod.archive(KEY, "done", "n")
-        before = (self.dir / seal.SEAL).read_text()
+        before = (self.dir / seal.SEAL).read_text(encoding="utf-8")
         size = (self.dir / "journal.jsonl").stat().st_size
 
         seal.seal(self.dir, ["prd-p1.md"])
         seal.seal_journal(self.dir, size)
 
-        self.assertEqual(before, (self.dir / seal.SEAL).read_text())
+        self.assertEqual(before, (self.dir / seal.SEAL).read_text(encoding="utf-8"))
 
     def test_cli_usage(self):
         for args in ([KEY], [KEY, "--outcome", "done"], [KEY, "--outcome", "maybe", "--note", "n"],
                      [KEY, "--outcome", "done", "--note", " "], [KEY, "--note", "n", "--outcome", "done", "x"]):
             with self.subTest(args=args):
                 r = subprocess.run([sys.executable, str(PLANS / "archive.py"), *args],
-                                   capture_output=True, text=True)
+                                   capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(2, r.returncode)
                 self.assertEqual("", r.stdout)
                 self.assertIn("archive.py <key>", r.stderr)

@@ -40,7 +40,7 @@ class AskDecisionTests(Base):
         """Run the hook; `expect` is (returncode, stdout). A clean run must also have an empty stderr."""
         stdin = json.dumps(payload) if raw is None else raw
         r = subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True, text=True,
-                           env=dict(os.environ))
+                           encoding="utf-8", env=dict(os.environ))
         self.assertEqual((r.returncode, r.stdout), expect)
         if expect[0] == 0:
             self.assertEqual(r.stderr, "")
@@ -48,7 +48,7 @@ class AskDecisionTests(Base):
 
     def errors_lines(self):
         path = Path(os.environ["NFLOW_HOME"]) / "errors.jsonl"
-        return path.read_text().splitlines() if path.exists() else []
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
     def decisions(self):
         return [e for e in journal.read_events(self.dir / "journal.jsonl") if e["event"] == "decision"]
@@ -92,7 +92,7 @@ class AskDecisionTests(Base):
     def test_hook_docstrings_name_roles(self):
         for name in ("ask_decision", "format", "plan_location", "plan_validate", "subagent_lifecycle"):
             with self.subTest(hook=name):
-                doc = ast.get_docstring(ast.parse((HOOK.parent / f"{name}.py").read_text()))
+                doc = ast.get_docstring(ast.parse((HOOK.parent / f"{name}.py").read_text(encoding="utf-8")))
                 self.assertIn("worker record", doc)
                 for old in ("marker", "utils/" + "sessions.py", "utils/" + "leader.py"):
                     self.assertNotIn(old, doc)
@@ -138,7 +138,7 @@ class AskDecisionTests(Base):
         from hooks import ask_decision
         self.assertIn("An unexpected failure exits 1 with one stderr line.", ask_decision.__doc__)
         self.assertNotIn("exits 0 silently", ask_decision.__doc__)
-        source = HOOK.read_text()
+        source = HOOK.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.hook(handle)", source)
 

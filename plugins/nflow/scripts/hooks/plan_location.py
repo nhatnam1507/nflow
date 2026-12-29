@@ -21,7 +21,7 @@ def check(tool_input):
     file_path = tool_input.get("file_path") or ""
     if not file_path:
         return
-    p = pathlib.Path(file_path).expanduser().resolve()
+    p = paths.tool_path(file_path)
     home = paths.home()
     scripts_dir = pathlib.Path(__file__).resolve().parents[1]
     misplaced = p.parent.parent != home and (p.name == "prd.md" or paths.ARCHIVE.match(p.name))
@@ -30,7 +30,7 @@ def check(tool_input):
     if misplaced or misplaced_task:
         raise Block("misplaced_plan",
                     f"nflow prds, tasks and archives live in {home}/<key>/, not {p}. Get the dir with: "
-                    f"python3 {scripts_dir}/plans/init.py <key>")
+                    f'{paths.script_command(scripts_dir / "plans" / "init.py")} <key>')
 
 
 def handle(data):

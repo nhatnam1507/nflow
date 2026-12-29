@@ -30,7 +30,7 @@ class RecordCommitTests(tk.TempHome):
         rows = "\n".join(f"| {f} | edit | change |" for f in files)
         text = TASK.replace("# T1 —", f"# {task_id} —").replace(A_ROW, rows)
         (paths.key_dir(KEY) / "tasks").mkdir(exist_ok=True)
-        (paths.key_dir(KEY) / "tasks" / f"{task_id}.md").write_text(text)
+        (paths.key_dir(KEY) / "tasks" / f"{task_id}.md").write_text(text, encoding="utf-8")
 
     def add_planned(self, task_id, *files):
         jf.task(KEY, task_id, workspace=W1)
@@ -64,7 +64,7 @@ class RecordCommitTests(tk.TempHome):
             code, result = self.run_cli("HEAD")
         self.assertEqual((0, {"error": {"code": "internal", "message": "RuntimeError: boom", "hint": None}}),
                          (code, result))
-        lines = (self.home / "errors.jsonl").read_text().splitlines()
+        lines = (self.home / "errors.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(1, len(lines))
         self.assertEqual("internal", json.loads(lines[0])["code"])
 
@@ -77,7 +77,7 @@ class RecordCommitTests(tk.TempHome):
     def test_docstring_and_source(self):
         self.assertIn('{"error": {"code", "message", "hint"}}', record_commit.__doc__)
         self.assertNotIn('"error": "', record_commit.__doc__)
-        text = pathlib.Path(record_commit.__file__).read_text()
+        text = pathlib.Path(record_commit.__file__).read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", text)
         self.assertIn("entry.inject(inject_main)", text)
 
@@ -139,7 +139,7 @@ class RecordCommitTests(tk.TempHome):
         self.assertEqual(first["tasks"], ["T1"])
         jf.add(KEY, "phase_closed", phase=1, stage="ship", outcome="done", note="")
         jf.add(KEY, "carried", task="T1", workspace=W1, phase=2, stage="build")
-        (self.repo / "src" / "a.txt").write_text("phase 2")
+        (self.repo / "src" / "a.txt").write_text("phase 2", encoding="utf-8")
         _, second = self.run_cli(tk.commit(self.repo))
         self.assertEqual((second["needs_followup"], second["tasks"]), (False, ["T1"]))
         self.assertEqual([e["phase"] for e in self.commit_events()], [1, 2])

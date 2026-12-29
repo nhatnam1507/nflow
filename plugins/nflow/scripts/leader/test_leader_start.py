@@ -2,9 +2,12 @@ import json
 import time
 import unittest
 from datetime import datetime
+from pathlib import Path
+from unittest import mock
 
 import fake_claude
 import journal_fixtures as jf
+from leader import start as start_mod
 from leader_fixtures import KEY, LeaderBase, SCRIPTS, W1, W2, W2_STACKED, PRD
 from utils import journal, paths, roles
 
@@ -38,17 +41,26 @@ class StartBase(LeaderBase):
         jf.status(KEY, f"P1.verify.{ws['name']}", "done")
 
     def dirty_worktree(self, ws):
-        (self.git_worktree(ws) / "x.txt").write_text("x")
+        (self.git_worktree(ws) / "x.txt").write_text("x", encoding="utf-8")
 
     def wake_text(self, name="W1"):
-        return (f"nflow {KEY}: {name} has work. Run: python3 {STATE_SCRIPT} - {KEY} {name} "
+        return (f'nflow {KEY}: {name} has work. Run: python3 "{STATE_SCRIPT.as_posix()}" - {KEY} {name} '
                 "and continue with its next step.")
 
     def done_line(self, name="W1"):
-        hint = (f"no runnable task. A request that does not conflict with the prd: python3 {ADD_SCRIPT} {KEY} "
+        hint = ("no runnable task. A request that does not conflict with the prd: "
+                f'python3 "{ADD_SCRIPT.as_posix()}" {KEY} '
                 f"--workspace {name} --title <t> --why <request>, then run start.py again. "
                 f"One that does: the user runs /nflow:brainstorm {KEY}.")
         return {"workspace": name, "action": "done", "hint": hint}
+
+
+class PrintedCommandTests(unittest.TestCase):
+    def test_a_script_path_with_a_space_is_one_quoted_word(self):
+        with mock.patch.object(start_mod, "STATE_SCRIPT", Path("/a b/state.py")), \
+                mock.patch.object(start_mod, "ADD_SCRIPT", Path("/a b/add.py")):
+            self.assertIn(f'python3 "/a b/state.py" - {KEY} W1 ', start_mod.wake_message(KEY, "W1", NAME)["text"])
+            self.assertIn(f'python3 "/a b/add.py" {KEY} --workspace W1 ', start_mod.done_hint(KEY, "W1"))
 
 
 class StartTests(StartBase):
@@ -152,7 +164,7 @@ class StartTests(StartBase):
         self.plan(W1, W2)
         self.make_worktrees(W1, W2)
         self.worker(W1, id="bgx", session="sess-w", name=NAME)
-        (self.fake_dir / "agents_fail").write_text("")
+        (self.fake_dir / "agents_fail").write_text("", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(r), [{"workspace": "W1", "action": "unknown"},
@@ -191,7 +203,7 @@ class StartTests(StartBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(r), [{"workspace": "W1", "action": "started", "id": "bg1"}])
         self.assertEqual(self.bg_calls(), [f"--bg -n {NAME} /nflow:build {KEY} W1"])
-        cwds = {i["name"]: i["cwd"] for i in json.loads((self.fake_dir / "agents.json").read_text())}
+        cwds = {i["name"]: i["cwd"] for i in json.loads((self.fake_dir / "agents.json").read_text(encoding="utf-8"))}
         self.assertEqual(cwds, {NAME: str(self.worktree(W1))})
 
     def test_woken(self):
@@ -219,7 +231,7 @@ class StartTests(StartBase):
     def test_launch_failed_after_all_lines(self):
         self.plan(W1, W2)
         self.make_worktrees(W1, W2)
-        (self.fake_dir / "bg_fail").write_text("W2")
+        (self.fake_dir / "bg_fail").write_text("W2", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 1)
         out = self.lines(r)
@@ -228,7 +240,7 @@ class StartTests(StartBase):
         self.assertIn("error[launch_failed]: W2: Workspace not trusted.", r.stderr)
 
     def test_source_and_docstring(self):
-        text = (SCRIPTS / "leader" / "start.py").read_text()
+        text = (SCRIPTS / "leader" / "start.py").read_text(encoding="utf-8")
         doc = text.split('"""')[1]
         for word in ("utils/roles.py", "utils/fleet.py", "waiting", "woken", "respawned", "unknown", "message"):
             self.assertIn(word, doc)
@@ -285,7 +297,7 @@ class LaunchTests(StartBase):
     def test_record_exists_before_return(self):
         self.plan(W1)
         self.make_worktrees(W1)
-        (self.fake_dir / "agents_fail").write_text("")  # no pid is ever seen
+        (self.fake_dir / "agents_fail").write_text("", encoding="utf-8")  # no pid is ever seen
         r = self.start()
         self.assertEqual(r.returncode, 0, r.stderr)
         record = roles.load(KEY, "worker", "W1")
@@ -305,11 +317,11 @@ class LaunchTests(StartBase):
         self.assertEqual(self.lines(r), [{"workspace": "W1", "action": "running", "id": "bgh"}])
         self.assertEqual(self.calls()[-2:], ["stop bg1", "rm bg1"])
         self.assertEqual(roles.load(KEY, "worker", "W1"), record)
-        self.assertEqual(json.loads((self.fake_dir / "agents.json").read_text()), [])
+        self.assertEqual(json.loads((self.fake_dir / "agents.json").read_text(encoding="utf-8")), [])
 
     def test_launched_false_ignores_stop_errors(self):
         self.holder()
-        (self.fake_dir / "stop_fail").write_text("")
+        (self.fake_dir / "stop_fail").write_text("", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.lines(r), [{"workspace": "W1", "action": "running", "id": "bgh"}])
@@ -317,7 +329,7 @@ class LaunchTests(StartBase):
     def test_bg_failure_hint(self):
         self.plan(W1)
         self.make_worktrees(W1)
-        (self.fake_dir / "bg_fail").write_text("W1")
+        (self.fake_dir / "bg_fail").write_text("W1", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 1)
         line = self.lines(r)[0]
@@ -366,7 +378,7 @@ class WakeTests(StartBase):
     def test_respawn_failure_writes_nothing_and_exits_1(self):
         self.parked()
         before = roles.load(KEY, "worker", "W1")
-        (self.fake_dir / "respawn_fail").write_text("")
+        (self.fake_dir / "respawn_fail").write_text("", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 1)
         line = self.lines(r)[0]
@@ -429,7 +441,7 @@ class FollowupTests(StartBase):
 
     def test_woken_worker_idle_with_uncommitted_changes_is_woken_again(self):
         self.resting(woken_for=FOLLOWUP_TASK)
-        (self.path / "x.txt").write_text("x")
+        (self.path / "x.txt").write_text("x", encoding="utf-8")
         r = self.start()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual([line["action"] for line in self.lines(r)], ["woken"])
@@ -469,12 +481,12 @@ class TraceTests(StartBase):
         self.leader()
         self.plan(W1)
         self.make_worktrees(W1)
-        (self.fake_dir / "bg_fail").write_text("/nflow:build")
+        (self.fake_dir / "bg_fail").write_text("/nflow:build", encoding="utf-8")
 
     def test_failed_bg_is_traced(self):
         r = self.start()
         self.assertEqual(r.returncode, 1)
-        text = (paths.key_dir(KEY) / "trace.jsonl").read_text()
+        text = (paths.key_dir(KEY) / "trace.jsonl").read_text(encoding="utf-8")
         lines = [json.loads(line) for line in text.splitlines()]
         claude = [line for line in lines if line["kind"] == "claude"]
         bg = [line for line in claude if line["args"][:3] == ["--bg", "-n", NAME]]

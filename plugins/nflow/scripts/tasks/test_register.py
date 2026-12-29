@@ -42,7 +42,7 @@ class Base(PrdBase):
         return self.dir / "journal.jsonl"
 
     def line_count(self):
-        return len(self.journal_path.read_text().splitlines()) if self.journal_path.exists() else 0
+        return len(self.journal_path.read_text(encoding="utf-8").splitlines()) if self.journal_path.exists() else 0
 
     def events(self):
         return journal.read_events(self.journal_path)
@@ -57,7 +57,7 @@ class Base(PrdBase):
 
     def task(self, n, **kwargs):
         (self.dir / "tasks").mkdir(exist_ok=True)
-        (self.dir / "tasks" / f"T{n}.md").write_text(task_text(n, **kwargs))
+        (self.dir / "tasks" / f"T{n}.md").write_text(task_text(n, **kwargs), encoding="utf-8")
 
     def state(self):
         return journal.replay(KEY)
@@ -70,7 +70,7 @@ class Base(PrdBase):
 
     def run_script(self, *args):
         return subprocess.run([sys.executable, str(SCRIPT), *args], env={**os.environ}, capture_output=True,
-                              text=True)
+                              text=True, encoding="utf-8")
 
     def phase_two(self, extra_workspaces=()):
         """Phase 1 closed with T1 done, T2 and T3 open; the live prd carries T2 and drops T3."""
@@ -112,7 +112,7 @@ class RegisterTests(Base):
 
     def test_errors_journal_nothing(self):
         self.task(1)
-        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n")
+        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n", encoding="utf-8")
         self.refused(r"T2\.md")
         done = self.run_script(KEY)
         self.assertEqual(done.returncode, 1)
@@ -122,8 +122,8 @@ class RegisterTests(Base):
 
     def test_every_error_line_has_the_prefix(self):
         self.task(1)
-        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n")
-        (self.dir / "tasks" / "T3.md").write_text("# T3 — broken\n")
+        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n", encoding="utf-8")
+        (self.dir / "tasks" / "T3.md").write_text("# T3 — broken\n", encoding="utf-8")
         done = self.run_script(KEY)
         lines = done.stderr.splitlines()
         self.assertGreater(len(lines), 1)
@@ -144,7 +144,7 @@ class RegisterTests(Base):
         self.assertIn("Exit 0: JSON on stdout. Exit 1: error[<code>]: <msg> on stderr, one line per error; "
                       "nothing is journaled. Exit 2: usage. Exit 3: bug (error[internal]).", reg.__doc__)
         self.assertNotIn("Errors print 'error:", reg.__doc__)
-        source = SCRIPT.read_text()
+        source = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", source)
         self.assertIn("entry.cli(cli_main)", source)
 
@@ -205,8 +205,8 @@ class DryRunTests(Base):
 
     def test_invalid_tasks_exit_1(self):
         self.task(1)
-        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n")
-        (self.dir / "tasks" / "T3.md").write_text("# T3 — broken\n")
+        (self.dir / "tasks" / "T2.md").write_text("# T2 — broken\n", encoding="utf-8")
+        (self.dir / "tasks" / "T3.md").write_text("# T3 — broken\n", encoding="utf-8")
         done = self.run_script(KEY, "--dry-run")
         self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout, "")
@@ -402,7 +402,8 @@ class CarryAfterTests(Base):
     def test_carried_task_of_a_repo_the_prd_dropped_refused(self):
         self.close_phase_one(chain=False)
         self.write_prd(header=phase_header(), workspaces=(W1_LINE,), carried=CARRIED)
-        (self.dir / "tasks" / "T2.md").write_text(task_text(2, after="T1", repo="legacy", file="src/p2.go"))
+        (self.dir / "tasks" / "T2.md").write_text(task_text(2, after="T1", repo="legacy", file="src/p2.go"),
+                                                 encoding="utf-8")
         self.refused("T2: repo legacy is not in the phase 2 prd header")
 
 if __name__ == "__main__":

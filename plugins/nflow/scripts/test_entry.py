@@ -29,7 +29,7 @@ EXPECTED_CODES = {
     "registered_task", "other_workspace", "misplaced_plan",
     "user_only", "leader_held", "worker_held", "not_leader", "claude_failed", "launch_failed", "no_worker", "clean_incomplete",
     "git_failed", "journal_corrupt", "io_failed", "internal",
-    "leader_routes", "workspace_removed",
+    "leader_routes", "workspace_removed", "use_bash",
 }
 
 
@@ -43,19 +43,19 @@ class ScriptBase(unittest.TestCase):
         self.home = self.tmp / "home"
         self.log = self.home / "errors.jsonl"
 
-    def run_script(self, body, stdin="", home=None, env_extra=None, args=()):
+    def run_script(self, body, stdin="", home=None, env_extra=None, args=(), text=True):
         script = self.tmp / "tool.py"
         script.write_text(f"import sys\nsys.path.insert(0, {str(SCRIPTS)!r})\n"
-                          "from utils import entry\nfrom utils.errors import NflowError, Block\n" + body)
+                          "from utils import entry\nfrom utils.errors import NflowError, Block\n" + body, encoding="utf-8")
         env = {k: v for k, v in os.environ.items()
                if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_JOB_DIR")}
         env["NFLOW_HOME"] = str(home or self.home)
         env.update(env_extra or {})
         return subprocess.run([sys.executable, str(script), *args], input=stdin, env=env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=text, encoding="utf-8" if text else None)
 
     def log_lines(self):
-        return self.log.read_text().splitlines() if self.log.exists() else []
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
 
 class ErrorsTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class ErrorsTests(unittest.TestCase):
     def test_codes_are_the_catalog(self):
         self.assertIsInstance(CODES, frozenset)
         self.assertEqual(EXPECTED_CODES, CODES)
-        self.assertEqual(56, len(CODES))
+        self.assertEqual(57, len(CODES))
 
 
 class CliTests(ScriptBase):
@@ -194,6 +194,41 @@ class InjectTests(ScriptBase):
                          (last["family"], last["code"], last["message"]))
 
 
+class EncodingTests(ScriptBase):
+    CP1252 = {"PYTHONIOENCODING": "cp1252"}
+
+    def test_hook_stdin_is_utf8_whatever_the_locale(self):
+        r = self.run_script("entry.hook(lambda data: {'got': data['x']})", stdin='{"x": "\u1edd"}'.encode("utf-8"),
+                            env_extra=self.CP1252, text=False)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual({"got": "\u1edd"}, json.loads(r.stdout))
+
+    def test_windows_output_is_utf8_whatever_the_locale(self):
+        r = self.run_script("entry._WINDOWS = True\nentry.cli(lambda argv: '\\u1edd')", stdin=b"",
+                            env_extra=self.CP1252, text=False)
+        self.assertEqual((0, "\u1edd\n".encode("utf-8")), (r.returncode, r.stdout), r.stderr)
+
+
+class JsonLineTests(unittest.TestCase):
+    VALUE = {"worktree": "C:\\a b\\c", "n": ["D:\\x"], "text": "see C:\\a"}
+
+    def test_drive_paths_get_slashes_on_windows(self):
+        from utils import entry
+        with mock.patch.object(entry, "_WINDOWS", True):
+            self.assertEqual({"worktree": "C:/a b/c", "n": ["D:/x"], "text": "see C:\\a"},
+                             json.loads(entry.json_line(self.VALUE)))
+
+    def test_values_are_untouched_elsewhere(self):
+        from utils import entry
+        with mock.patch.object(entry, "_WINDOWS", False):
+            self.assertEqual(json.dumps(self.VALUE), entry.json_line(self.VALUE))
+
+    def test_scripts_build_no_json_lines_of_their_own(self):
+        for name in ("worktree.py", "leader/start.py", "clean.py"):
+            with self.subTest(name=name):
+                self.assertNotIn("json.dumps", (SCRIPTS / name).read_text(encoding="utf-8"))
+
+
 class LogTests(ScriptBase):
     def test_line_keys(self):
         r = self.run_script("entry.log_error('cli', 'internal', 'm')")
@@ -212,7 +247,7 @@ class LogTests(ScriptBase):
 
     def test_failed_write_changes_nothing(self):
         not_a_dir = self.tmp / "file"
-        not_a_dir.write_text("")
+        not_a_dir.write_text("", encoding="utf-8")
         r = self.run_script("entry.log_error('cli', 'internal', 'm')", home=not_a_dir)
         self.assertEqual((0, "", ""), (r.returncode, r.stdout, r.stderr))
         r = self.run_script("def run(argv):\n    raise RuntimeError('x')\nentry.cli(run)", home=not_a_dir)
@@ -230,11 +265,11 @@ class TraceTests(ScriptBase):
         self.addCleanup(trace.set_key, None)
         self.key_dir = self.home / "KEY-1"
         self.key_dir.mkdir(parents=True)
-        (self.key_dir / "journal.jsonl").write_text("")
+        (self.key_dir / "journal.jsonl").write_text("", encoding="utf-8")
 
     def lines(self, key="KEY-1"):
         path = self.home / key / "trace.jsonl"
-        return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+        return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
     def hook_payload(self):
         return json.dumps({"session_id": "sid-t", "hook_event_name": "PreToolUse", "tool_name": "Bash"})
@@ -295,7 +330,7 @@ class TraceTests(ScriptBase):
                if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_JOB_DIR")}
         env["NFLOW_HOME"] = str(self.home)
         subprocess.run([sys.executable, str(SCRIPTS / "plans" / "state.py"), "sid-new", "NEW-1"],
-                       cwd=repo, env=env, capture_output=True, text=True)
+                       cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8")
         (line,) = self.lines("NEW-1")
         self.assertEqual(("plans/state.py", "inject"), (line["script"], line["family"]))
 
@@ -396,7 +431,7 @@ class ParseOptsTest(unittest.TestCase):
                 self.assertEqual(("usage", "u"), (raised.exception.code, raised.exception.message))
 
     def test_source_does_not_exit(self):
-        self.assertNotIn("sys.exit", (SCRIPTS / "utils" / "cli.py").read_text())
+        self.assertNotIn("sys.exit", (SCRIPTS / "utils" / "cli.py").read_text(encoding="utf-8"))
 
 
 class RaiseSiteTests(unittest.TestCase):

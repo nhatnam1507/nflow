@@ -58,7 +58,7 @@ The leader starts one `claude --bg` build session per workspace and waits on the
 
 | In the mode | Always |
 |---|---|
-| A worker record `sessions/worker.json` or `sessions/worker-<workspace>.json`, written by `utils/roles.py`, names the session. Hooks do their work only here. | Four guard rules always run: the `worktree.py` confirmation, a deny of a Bash call of `leader/state.py`, a deny of a write to `sessions/*.json`, and a deny of a write to `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the three leader rules, which block the plan scripts and the key's worktrees and plan files, not code edits elsewhere. CLI scripts called with a key still write `trace.jsonl`; bugs still go to `errors.jsonl`. |
+| A worker record `sessions/worker.json` or `sessions/worker-<workspace>.json`, written by `utils/roles.py`, names the session. Hooks do their work only here. | Four guard rules always run: the `worktree.py` confirmation, a deny of a Bash call of `leader/state.py`, a deny of a write to `sessions/*.json`, and a deny of a write to `trace.jsonl` or `trace.1.jsonl`. A leader session also gets the three leader rules, which block the plan scripts and the key's worktrees and plan files, not code edits elsewhere. In the nflow mode, and in a leader session, a PowerShell call is refused and the Bash tool is used instead; the four always-on rules cover PowerShell too. CLI scripts called with a key still write `trace.jsonl`; bugs still go to `errors.jsonl`. |
 
 Outside the mode, the plugin stays out of the way: a session that never ran `/nflow:brainstorm` or `/nflow:build` works as if nflow were not installed, apart from the rules in the right column.
 

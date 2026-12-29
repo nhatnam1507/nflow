@@ -12,12 +12,12 @@ RULE_HEADING = "## Rule to enforcer map"
 
 def graders(case):
     # The first `name:` line (column 0) is the case name, not a grader.
-    text = (EVALS / case / "case.yaml").read_text()
+    text = (EVALS / case / "case.yaml").read_text(encoding="utf-8")
     return set(re.findall(r"^  - name: (\S+)", text, re.MULTILINE))
 
 
 def metric_rows():
-    lines = README.read_text().splitlines()
+    lines = README.read_text(encoding="utf-8").splitlines()
     table = []
     for line in lines[lines.index(METRIC_HEADING) + 1:]:
         if line.startswith("#"):
@@ -28,7 +28,7 @@ def metric_rows():
 
 
 def rule_rows():
-    lines = README.read_text().splitlines()
+    lines = README.read_text(encoding="utf-8").splitlines()
     table = []
     for line in lines[lines.index(RULE_HEADING) + 1:]:
         if line.startswith("#"):
@@ -77,7 +77,7 @@ class ReadmeTest(unittest.TestCase):
 
     def test_case_count_matches(self):
         count = len(list(EVALS.glob("*/case.yaml")))
-        first_paragraph = README.read_text().split("\n\n")[1]
+        first_paragraph = README.read_text(encoding="utf-8").split("\n\n")[1]
         self.assertIn(f"{count} cases", first_paragraph)
 
     def test_metric_map_names_existing_graders(self):

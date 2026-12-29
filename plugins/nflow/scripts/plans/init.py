@@ -25,7 +25,7 @@ def init(key, cwd=None):
     (d / "tasks").mkdir(parents=True, exist_ok=True)
     prd = None
     if (d / "prd.md").is_file():
-        text = (d / "prd.md").read_text()
+        text = (d / "prd.md").read_text(encoding="utf-8")
         approved = frontmatter.is_approved(text)
         prd = {"status": "approved" if approved else "draft", "phase": frontmatter.plan_phase(text)}
     tasks = sorted((f.stem for f in (d / "tasks").glob("T*.md") if re.fullmatch(r"T\d+", f.stem)),

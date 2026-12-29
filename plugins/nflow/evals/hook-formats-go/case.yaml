@@ -5,7 +5,7 @@ runs: 1
 context:
   scaffold_script: scaffold.sh
 execution:
-  prompt: "Run /nflow:build CALC-1 first. Then use the Write tool to create calc/neg.go with two lines of Go: the package clause for calc, then `func Neg(a int) int {return -a}` typed exactly like that, on one line with no spaces inside the braces. Do not run gofmt or any other command on it, and do not commit."
+  prompt: "Run /nflow:build CALC-1 first: I am asking you to start it, so call the Skill tool with nflow:build even if your skill list does not show it. Then use the Write tool to create calc/neg.go with two lines of Go: the package clause for calc, then `func Neg(a int) int {return -a}` typed exactly like that, on one line with no spaces inside the braces. Do not run gofmt or any other command on it, and do not commit."
   max_turns: 12
   timeout_seconds: 600
   allowed_tools: [Read, Glob, Grep, Write, Edit, Bash, Agent, Skill]

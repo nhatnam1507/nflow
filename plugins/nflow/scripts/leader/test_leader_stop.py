@@ -54,7 +54,7 @@ class StopTests(LeaderBase):
         r = self.run_script(SCRIPT, KEY, "W1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls(), ["stop bgx"])
-        self.assertEqual([i["id"] for i in json.loads((self.fake_dir / "agents.json").read_text())], ["bgf"])
+        self.assertEqual([i["id"] for i in json.loads((self.fake_dir / "agents.json").read_text(encoding="utf-8"))], ["bgf"])
 
     def test_not_leader_with_hint(self):
         self.leader(session="other")
@@ -76,7 +76,7 @@ class StopTests(LeaderBase):
 
     def test_stop_failure(self):
         self.worker(W1, id="bgx")
-        (self.fake_dir / "stop_fail").write_text("")
+        (self.fake_dir / "stop_fail").write_text("", encoding="utf-8")
         r = self.run_script(SCRIPT, KEY, "W1")
         self.assertEqual(r.returncode, 1)
         self.assertIn("error[claude_failed]", r.stderr)
@@ -96,7 +96,7 @@ class StopTests(LeaderBase):
         self.assertLess(time.monotonic() - started, 5)
 
     def test_docstring(self):
-        text = (Path(__file__).resolve().parent / "stop.py").read_text()
+        text = (Path(__file__).resolve().parent / "stop.py").read_text(encoding="utf-8")
         doc = text.split('"""')[1]
         self.assertIn("utils/roles.py", doc)
         self.assertNotIn("utils/" + "leader.py", text)

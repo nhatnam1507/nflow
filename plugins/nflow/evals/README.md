@@ -159,5 +159,6 @@ Each `Enforced by` item is a path under `plugins/nflow`, a case name followed by
 | Only the leader starts and stops workers | leader §2 | `scripts/utils/roles.py` |
 | Only the user registers a leader | leader §1 | `scripts/hooks/guard.py` |
 | Only utils/roles.py writes the session records | README hook table | `scripts/hooks/guard.py` |
+| PowerShell is refused in nflow sessions and checked by name elsewhere | README hook table | `scripts/hooks/guard.py` |
 | A worker is woken at most once per runnable work | leader §2 | `scripts/utils/fleet.py`, `scripts/leader/test_leader_start.py` |
 | Clean keeps a dirty or unpushed worktree | clean | `scripts/clean.py`, `scripts/test_clean.py` |

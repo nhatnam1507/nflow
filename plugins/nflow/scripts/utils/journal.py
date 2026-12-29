@@ -1,12 +1,11 @@
 """Append to and replay <NFLOW_HOME>/<key>/journal.jsonl, the one journal of a key: task graph, status, decisions, prompts and commits of every phase."""
-import fcntl
 import json
 import os
 import re
 from contextlib import contextmanager
 from datetime import datetime
 
-from utils import identity, paths, workspaces
+from utils import filelock, identity, paths, workspaces
 from utils.errors import NflowError
 
 STAGES = ("design", "plan", "build", "review", "ship")
@@ -239,8 +238,7 @@ def locked(key):
     """Hold the key's journal lock, e.g. for a replay-then-write transition."""
     d = paths.key_dir(key)
     d.mkdir(parents=True, exist_ok=True)
-    with open(d / ".journal.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with filelock.exclusive(d / ".journal.lock"):
         yield d
 
 
@@ -259,7 +257,7 @@ def write(d, event):
     if "phase" not in event:
         event["phase"] = _live_phase(read_events(path) if path.is_file() else [])
     validate(event)
-    with open(path, "a") as f:
+    with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
 
 
@@ -307,7 +305,7 @@ def transition_error(task, status):
 
 def read_events(path):
     """The journal's events. A partial last line with no newline is a crash mid-append: it is skipped and the events before it stand; any other bad line is an error."""
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     events = []
     for n, line in enumerate(lines, 1):
@@ -597,12 +595,11 @@ def own(state, session_id):
     """In-progress planned tasks claimed by this session or this session's process. A claim with a start time
     is the process's only when the start time matches; a claim without one (older journals) matches by pid."""
     me = identity.me()
-    pid, started = me["pid"], me["pid_started"]
 
     def same_process(claim):
-        if pid is None or claim["pid"] != pid:
-            return False
-        return claim["pid_started"] is None or claim["pid_started"] == started
+        if claim["pid_started"] is None:
+            return me["pid"] is not None and claim["pid"] == me["pid"]
+        return identity.same_process(claim, me)
 
     return [t for t in _planned(state) if t["status"] == "in_progress"
             and ((session_id and t["claim"]["session"] == session_id) or same_process(t["claim"]))]

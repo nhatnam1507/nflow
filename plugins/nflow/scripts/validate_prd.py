@@ -129,7 +129,7 @@ class Prd:
 
 
 def parse(prd, stage):
-    text = prd.read_text()
+    text = prd.read_text(encoding="utf-8")
     lines = text.splitlines()
     head_lines = lines[:frontmatter.header_end(lines)]
     head = "\n".join(head_lines)
@@ -344,7 +344,7 @@ def check_chain(prd, phase):
         errs.append(f"prd-p{n}.md is not older than the live prd.md (phase {phase}); "
                     "set '- Phase:' on prd.md")
     for n, f in sorted(archives.items()):
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         if frontmatter.plan_phase(text) != n:
             errs.append(f"{f.name}: header needs '- Phase: {n}'")
         if not frontmatter.is_approved(text):

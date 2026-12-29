@@ -6,7 +6,7 @@ description: |
   repo's PR template. Use whenever the user wants to open a PR or write,
   fix, or refresh a PR description, in any wording. Requires the GitHub CLI
   (gh) to be installed and authenticated.
-allowed-tools: Bash(git *) Bash(gh *) Bash(make *) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/find_pr_template.py) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/review_threads.py) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Read Glob
+allowed-tools: Bash(git *) Bash(gh *) Bash(make *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/find_pr_template.py") Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/find_pr_template.py) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py") Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review_threads.py") Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/review_threads.py) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" *) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py *) Read Glob
 ---
 
 # PR — create or sync a pull request
@@ -15,7 +15,7 @@ Creates or updates a GitHub PR so its description matches the actual diff. The P
 
 ## PR template (auto-detected)
 
-!`python3 ${CLAUDE_SKILL_DIR}/scripts/find_pr_template.py`
+!`python3 "${CLAUDE_SKILL_DIR}/scripts/find_pr_template.py"`
 
 How to read the scan result above:
 
@@ -28,7 +28,7 @@ How to read the scan result above:
 
 The JSON below is the nflow workspace this checkout is on, read from the plan's workspace config (the prd's `## Workspaces` as registered in the journal). Empty output means this session is not in the nflow mode (no `/nflow:brainstorm` or `/nflow:build` ran in it) or the checkout is on none of its key's workspaces.
 
-!`python3 ${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py`
+!`python3 "${CLAUDE_SKILL_DIR}/scripts/pr_workspace.py"`
 
 How to read it:
 
@@ -125,7 +125,7 @@ Show the PR URL on success, and the stack order when it was linked.
 Skip this step when creating a PR, or when "Workspace (auto-detected)" has no `key`.
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/review_threads.py
+python3 "${CLAUDE_SKILL_DIR}/scripts/review_threads.py"
 ```
 
 It prints one JSON object `{id, path, line, body}` per unresolved review thread the key has not recorded yet. No output: done. Handle each thread one of two ways:
@@ -133,19 +133,19 @@ It prints one JSON object `{id, path, line, body}` per unresolved review thread 
 - **Fix it** — add a follow-up task, then fix the code and commit with `/nflow:commit`. Its step 5 closes the task with that commit as evidence.
 
   ```bash
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py <key> --title "<title>" --why "<thread body summary>" --thread <id>
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/add.py" <key> --title "<title>" --why "<thread body summary>" --thread <id>
   ```
 
 - **Dismiss it** — record the decision. When you dismiss the thread yourself:
 
   ```bash
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who agent --question "<thread summary>" --chosen dismiss --why "<reason>" --evidence "<path>:<line>" --thread <id>
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who agent --question "<thread summary>" --chosen dismiss --why "<reason>" --evidence "<path>:<line>" --thread <id>
   ```
 
   When the user dismisses it:
 
   ```bash
-  python3 ${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py <key> --who user --prompt last --question "<thread summary>" --chosen dismiss --thread <id>
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/decide.py" <key> --who user --prompt last --question "<thread summary>" --chosen dismiss --thread <id>
   ```
 
 Never let a failed record stop the PR update; report it and go on.

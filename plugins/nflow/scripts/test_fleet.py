@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ OLD = "2026-11-18T10:00:00+09:00"
 
 
 def dead_pid():
-    p = subprocess.Popen(["true"])
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
     p.wait()
     return p.pid
 
@@ -39,7 +40,7 @@ class FleetBase(lf.LeaderBase):
         jf.status(KEY, f"P1.verify.{ws['name']}", "done")
 
     def dirty(self, path):
-        (Path(path) / "change.txt").write_text("x")
+        (Path(path) / "change.txt").write_text("x", encoding="utf-8")
 
     def facts_of(self, ws, record=None, row=None, listed_ok=True):
         return fleet.facts(KEY, self.state(), ws, record, row, listed_ok)
@@ -73,7 +74,7 @@ class LeaderBaseTests(lf.LeaderBase):
     def test_plan_and_worktrees(self):
         self.make_repo()
         self.plan(W1, W2)
-        prd = (self.tmp / "home" / KEY / "prd.md").read_text()
+        prd = (self.tmp / "home" / KEY / "prd.md").read_text(encoding="utf-8")
         self.assertIn(f"- Repo: a {self.repo}", prd)
         self.assertEqual(sorted(self.state_tasks()), ["T1", "T2"])
         self.make_worktrees(W1)
@@ -89,8 +90,8 @@ class LeaderBaseTests(lf.LeaderBase):
 
     def test_agents_and_calls(self):
         self.agents(fake_claude.agent("s", "/c"))
-        self.assertEqual(json.loads((self.fake_dir / "agents.json").read_text())[0]["sessionId"], "s")
-        (self.fake_dir / "calls.log").write_text("agents --json\n--bg -n x y\n")
+        self.assertEqual(json.loads((self.fake_dir / "agents.json").read_text(encoding="utf-8"))[0]["sessionId"], "s")
+        (self.fake_dir / "calls.log").write_text("agents --json\n--bg -n x y\n", encoding="utf-8")
         self.assertEqual(self.bg_calls(), ["--bg -n x y"])
 
     def test_role_helpers(self):
@@ -109,11 +110,11 @@ class LeaderBaseTests(lf.LeaderBase):
         target = self.tmp / "fake-out"
         r = self.run_script("fake_claude.py", str(target))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), str(target / "claude"))
+        self.assertEqual(r.stdout.strip(), (target / fake_claude.FILE_NAME).as_posix())
         proc = self.popen("fake_claude.py", str(self.tmp / "fake-out2"))
         out, _ = proc.communicate(timeout=10)
         self.assertEqual(proc.returncode, 0)
-        self.assertTrue(out.strip().endswith("claude"))
+        self.assertTrue(out.strip().endswith(fake_claude.FILE_NAME))
 
     def test_run_script_session_and_env(self):
         done = SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -168,7 +169,7 @@ class WorkersTests(FleetBase):
         self.assertIsNone(fleet.workers(KEY, [row])["W1"][1])
 
     def test_source_has_no_cwd_pairing(self):
-        source = Path(fleet.__file__).read_text()
+        source = Path(fleet.__file__).read_text(encoding="utf-8")
         for text in ("sessions_in", "_real", "cwd"):
             self.assertNotIn(text, source)
 

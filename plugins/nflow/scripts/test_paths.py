@@ -35,5 +35,19 @@ class KeyDirTests(unittest.TestCase):
                 self.assertEqual("invalid_argument", cm.exception.code)
 
 
+class ToolPathTests(unittest.TestCase):
+    def test_windows_path(self):
+        for path, expected in (("/c/Users/u/prd.md", "C:/Users/u/prd.md"), ("C:\\Users\\u", "C:/Users/u"),
+                               ("\\\\host\\share", "//host/share"), ("/tmp/x", "/tmp/x"), ("", "")):
+            with self.subTest(path=path):
+                self.assertEqual(expected, paths.windows_path(path))
+
+    def test_tool_path_reads_the_git_bash_form_on_windows_only(self):
+        with mock.patch.object(paths, "_WINDOWS", True):
+            self.assertEqual(Path("C:/Users/u/prd.md").resolve(), paths.tool_path("/c/Users/u/prd.md"))
+        with mock.patch.object(paths, "_WINDOWS", False):
+            self.assertEqual(Path("/c/Users/u/prd.md").resolve(), paths.tool_path("/c/Users/u/prd.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

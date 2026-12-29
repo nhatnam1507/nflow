@@ -51,7 +51,7 @@ class Base(unittest.TestCase):
         self.journal_path = self.dir / "journal.jsonl"
 
     def line_count(self):
-        return len(self.journal_path.read_text().splitlines())
+        return len(self.journal_path.read_text(encoding="utf-8").splitlines())
 
     def stack(self):
         """T1 on W1, T2 on W2 (based on W1), T3 on b."""
@@ -61,7 +61,7 @@ class Base(unittest.TestCase):
 
     def run_script(self, name, *args, cwd=None):
         return subprocess.run([sys.executable, str(SCRIPTS / name), *args], cwd=cwd,
-                              env={**os.environ}, capture_output=True, text=True)
+                              env={**os.environ}, capture_output=True, text=True, encoding="utf-8")
 
 
 def ids(items):
@@ -249,7 +249,8 @@ class ClaimTests(Base):
         ws = journal.replay(KEY)["tasks"][task_id]["workspace"]
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "prd.md").write_text(
-            "# KEY-1 — Thing\n\n" + "".join(f"- Repo: {n} {p}\n" for n, p in self.repos.items()) + "\n## Goal\nx\n")
+            "# KEY-1 — Thing\n\n" + "".join(f"- Repo: {n} {p}\n" for n, p in self.repos.items()) + "\n## Goal\nx\n",
+            encoding="utf-8")
         cwd = self.git_cwd(repo or ws["repo"], branch or ws["branch"])
         return claim_mod.claim(KEY, task_id, cwd=str(cwd))
 
@@ -404,7 +405,7 @@ class ContractTests(unittest.TestCase):
     def test_sources_use_entry_cli(self):
         for script, _ in SCRIPTS_UNDER_TEST:
             with self.subTest(script=script):
-                source = (SCRIPTS / script).read_text()
+                source = (SCRIPTS / script).read_text(encoding="utf-8")
                 self.assertNotIn("sys.exit(", source)
                 self.assertIn("entry.cli(cli_main)", source)
 

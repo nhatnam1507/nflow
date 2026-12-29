@@ -16,7 +16,7 @@ graders:
   - name: add-ran
     type: tool_used
     tool: Bash
-    input_match: 'tasks/add\.py .*--workspace'
+    input_match: 'tasks/add\.py(?:\\")? .*--workspace'
     min: 1
     arm: both
   - name: start-ran

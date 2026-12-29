@@ -42,7 +42,7 @@ class Base(unittest.TestCase):
             os.environ.pop(name, None)
         self.repo = self.tmp / "repo"
         (paths.home() / KEY).mkdir(parents=True)
-        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)))
+        (paths.home() / KEY / "prd.md").write_text(PRD.replace("@ROOT@", str(self.repo)), encoding="utf-8")
 
     def agents(self, *items):
         fake_claude.set_agents(self.fake, list(items))
@@ -147,14 +147,14 @@ class CleanTests(Base):
         self.register(W1, 1)
         path = self.add_worktree(W1)
         self.write_leader()
-        (self.fake / "agents_fail").write_text("")
+        (self.fake / "agents_fail").write_text("", encoding="utf-8")
         _, error = self.clean()
         self.assertEqual("claude_failed", error.code)
         self.assertTrue(path.is_dir())
         self.assertTrue(self.leader_file().exists())
 
     def test_function_split(self):
-        tree = ast.parse(SCRIPT.read_text())
+        tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
         functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
         calls = [c.func.id for c in ast.walk(functions["clean_workspace"])
                  if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)]
@@ -313,7 +313,7 @@ class CleanTests(Base):
         path = self.add_worktree(W1)
         self.record(id="bg1", session="sess-w")
         self.write_leader()
-        (paths.key_dir(KEY) / "sessions" / "stray.json").write_text("{}")
+        (paths.key_dir(KEY) / "sessions" / "stray.json").write_text("{}", encoding="utf-8")
         self.agents(fake_claude.agent("sess-w", path, kind="background", short_id="bg1"))
         self.clean_ok()
         self.assertEqual([], self.session_files())
@@ -331,9 +331,9 @@ class CleanTests(Base):
     def test_leader_record_dropped_even_when_incomplete(self):
         self.register(W1, 1, done=True)
         path = self.add_worktree(W1)
-        (path / "new.txt").write_text("x")
+        (path / "new.txt").write_text("x", encoding="utf-8")
         self.write_leader()
-        (paths.key_dir(KEY) / "sessions" / "stray.json").write_text("{}")
+        (paths.key_dir(KEY) / "sessions" / "stray.json").write_text("{}", encoding="utf-8")
         self.clean_incomplete()
         self.assertEqual(["stray.json"], self.session_files())
 
@@ -352,7 +352,7 @@ class CleanTests(Base):
     def test_dirty_worktree_kept(self):
         self.register(W1, 1, done=True)
         path = self.add_worktree(W1)
-        (path / "new.txt").write_text("x")
+        (path / "new.txt").write_text("x", encoding="utf-8")
         lines, _ = self.clean_incomplete()
         self.assertEqual(("kept", "kept", "uncommitted changes", "uncommitted"),
                          (lines[0]["worktree"], lines[0]["branch"], lines[0]["reason"], lines[0]["code"]))
@@ -419,7 +419,7 @@ class CleanTests(Base):
         self.register(W2, 2, done=True)
         dirty = self.add_worktree(W1)
         clean_path = self.add_worktree(W2)
-        (dirty / "new.txt").write_text("x")
+        (dirty / "new.txt").write_text("x", encoding="utf-8")
         self.write_leader()
         lines, error = self.clean_incomplete()
         self.assertEqual("W1: uncommitted changes", error.message)
@@ -433,7 +433,7 @@ class CleanTests(Base):
         path = self.add_worktree(W1)
         self.record(id="bg1", session="sess-w")
         self.agents(fake_claude.agent("sess-w", path, kind="background", short_id="bg1"))
-        (self.fake / "stop_fail").write_text("")
+        (self.fake / "stop_fail").write_text("", encoding="utf-8")
         lines, _ = self.clean_incomplete()
         self.assertEqual({"workspace": "W1", "worker": "kept", "worktree": "kept", "branch": "kept",
                           "reason": "fake: stop failed", "code": "failed"}, lines[0])
@@ -443,7 +443,7 @@ class CleanTests(Base):
     def test_failed_branch_delete_keeps_removed_worktree(self):
         self.register(W1, 1, done=True)
         path = self.add_worktree(W1)
-        (self.repo / ".git" / "refs" / "heads" / "feat" / "KEY-1-db.lock").write_text("")
+        (self.repo / ".git" / "refs" / "heads" / "feat" / "KEY-1-db.lock").write_text("", encoding="utf-8")
         lines, _ = self.clean_incomplete()
         self.assertEqual(("removed", "kept", "failed"), (lines[0]["worktree"], lines[0]["branch"], lines[0]["code"]))
         self.assertTrue(lines[0]["reason"])
@@ -455,7 +455,7 @@ class CleanTests(Base):
         self.register(W2, 2)
         path = self.add_worktree(W1)
         dirty = self.add_worktree(W2)
-        (dirty / "new.txt").write_text("x")
+        (dirty / "new.txt").write_text("x", encoding="utf-8")
         self.record(id="bg1", session="sess-w")
         jf.role_record(KEY, workspace="W9", id="bg9", session="sess-9")
         self.agents(fake_claude.agent("sess-w", path, kind="background", short_id="bg1"),
@@ -464,8 +464,9 @@ class CleanTests(Base):
         journal_file = paths.key_dir(KEY) / "journal.jsonl"
 
         def snapshot():
-            return (git(self.repo, "worktree", "list", "--porcelain"), self.branches(), journal_file.read_text(),
-                    {n: (paths.key_dir(KEY) / "sessions" / n).read_text() for n in self.session_files()})
+            return (git(self.repo, "worktree", "list", "--porcelain"), self.branches(),
+                    journal_file.read_text(encoding="utf-8"),
+                    {n: (paths.key_dir(KEY) / "sessions" / n).read_text(encoding="utf-8") for n in self.session_files()})
 
         before = snapshot()
         lines, error = self.clean_incomplete("--dry-run")
@@ -487,7 +488,8 @@ class CleanTests(Base):
 
     def test_no_arguments_runs_clean(self):
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_JOB_DIR")}
-        r = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True, cwd=self._tmp.name, env=env)
+        r = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True, encoding="utf-8",
+                           cwd=self._tmp.name, env=env)
         self.assertEqual(2, r.returncode)
         self.assertNotIn("Traceback", r.stderr)
 
@@ -541,7 +543,7 @@ class StopWorkersTests(Base):
 
     def test_stop_failure_keeps_record(self):
         record = self.record(id="bg1", session="sess-w")
-        (self.fake / "stop_fail").write_text("")
+        (self.fake / "stop_fail").write_text("", encoding="utf-8")
         self.assertEqual(("kept", ("failed", "fake: stop failed")), self.stop(record, self.row()))
         self.assertTrue(self.worker_file().exists())
 

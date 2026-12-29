@@ -30,7 +30,7 @@ class Base(unittest.TestCase):
         return d
 
     def lines(self, name="trace.jsonl", key=KEY):
-        return [json.loads(line) for line in (self.home / key / name).read_text().splitlines()]
+        return [json.loads(line) for line in (self.home / key / name).read_text(encoding="utf-8").splitlines()]
 
 
 class WriteTests(Base):
@@ -38,7 +38,7 @@ class WriteTests(Base):
         d = self.key_dir()
         trace.write(KEY, {"a": 1})
         trace.write(KEY, {"b": [2, "x"]})
-        self.assertEqual('{"a": 1}\n{"b": [2, "x"]}\n', (d / "trace.jsonl").read_text())
+        self.assertEqual('{"a": 1}\n{"b": [2, "x"]}\n', (d / "trace.jsonl").read_text(encoding="utf-8"))
 
     def test_no_key_dir_creates_nothing(self):
         trace.write(KEY, {"a": 1})
@@ -62,8 +62,8 @@ class WriteTests(Base):
 
     def test_rotation_replaces_older_file(self):
         d = self.key_dir()
-        (d / "trace.1.jsonl").write_text('{"old": true}\n')
-        (d / "trace.jsonl").write_text('{"mid": true}\n')
+        (d / "trace.1.jsonl").write_text('{"old": true}\n', encoding="utf-8")
+        (d / "trace.jsonl").write_text('{"mid": true}\n', encoding="utf-8")
         with mock.patch.object(trace, "MAX_BYTES", 5):
             trace.write(KEY, {"new": True})
         self.assertEqual([{"mid": True}], self.lines("trace.1.jsonl"))
@@ -105,7 +105,7 @@ class WriteTests(Base):
                 t.join()
         self.assertTrue((d / "trace.1.jsonl").exists())
         for name in ("trace.jsonl", "trace.1.jsonl"):
-            for line in (d / name).read_text().splitlines():
+            for line in (d / name).read_text(encoding="utf-8").splitlines():
                 self.assertEqual(300, len(json.loads(line)["pad"]))
 
     def test_write_inside_journal_lock_does_not_deadlock(self):
@@ -174,7 +174,7 @@ class LineTests(Base):
 
 class FindKeyTests(Base):
     def plan(self, key, name="prd.md"):
-        (self.key_dir(key) / name).write_text("x")
+        (self.key_dir(key) / name).write_text("x", encoding="utf-8")
 
     def test_argument_key(self):
         self.plan(KEY, "journal.jsonl")

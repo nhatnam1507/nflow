@@ -3,7 +3,7 @@
 
 CLI:
   fake_claude.py <directory>
-      write <directory>/claude and print its absolute path. Point NFLOW_CLAUDE at it.
+      write <directory>/claude (claude.cmd on Windows) and print its absolute path. Point NFLOW_CLAUDE at it.
 Exit 0: the path on stdout. Exit 2: usage.
 
 The fake keeps its state in its own directory: agents.json (what `agents --json --all` prints), calls.log (one
@@ -30,11 +30,19 @@ from pathlib import Path
 from utils import entry
 from utils.errors import NflowError
 
+# The name of the file to run in a fake's directory.
+FILE_NAME = "claude.cmd" if os.name == "nt" else "claude"
+
 FAKE_SOURCE = r'''
-import fcntl
 import json
 import os
 import sys
+import time
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 # State lives beside the binary unless FAKE_CLAUDE_DIR names another directory.
 D = os.environ.get("FAKE_CLAUDE_DIR") or os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +55,16 @@ def path(name):
 
 # One call at a time: parallel `--bg` calls count calls.log and rewrite agents.json.
 lock = open(path(".lock"), "a")
-fcntl.flock(lock, fcntl.LOCK_EX)
+if os.name == "nt":
+    lock.seek(0)
+    while True:
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            time.sleep(0.05)
+else:
+    fcntl.flock(lock, fcntl.LOCK_EX)
 
 
 def load():
@@ -166,13 +183,24 @@ sys.exit(2)
 '''
 
 
+def executable(path: Path, source: str) -> Path:
+    """Make the Python `source` runnable as `path` (no suffix); return the file to run."""
+    if os.name == "nt":
+        script = path.with_name(path.name + ".py")
+        script.write_text(source, encoding="utf-8")
+        command = path.with_name(path.name + ".cmd")
+        command.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+        return command
+    path.write_text("#!/usr/bin/env python3\n" + source, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
 def write(directory):
-    """Create <directory>/claude (and agents.json, calls.log when missing); return the path of claude."""
+    """Create the fake in <directory> (and agents.json, calls.log when missing); return the path of the file to run."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    fake = directory / "claude"
-    fake.write_text("#!/usr/bin/env python3" + FAKE_SOURCE, encoding="utf-8")
-    fake.chmod(0o755)
+    fake = executable(directory / "claude", FAKE_SOURCE)
     if not (directory / "agents.json").exists():
         (directory / "agents.json").write_text("[]")
     if not (directory / "calls.log").exists():
@@ -190,10 +218,7 @@ def _shared_binary():
     if _shared is None:
         directory = tempfile.mkdtemp()
         atexit.register(shutil.rmtree, directory, ignore_errors=True)
-        fake = Path(directory) / "claude"
-        fake.write_text("#!/usr/bin/env python3" + FAKE_SOURCE, encoding="utf-8")
-        fake.chmod(0o755)
-        _shared = os.path.abspath(fake)
+        _shared = os.path.abspath(executable(Path(directory) / "claude", FAKE_SOURCE))
     return _shared
 
 

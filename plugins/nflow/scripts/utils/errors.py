@@ -14,7 +14,7 @@ CODES = frozenset({
     "registered_task", "other_workspace", "misplaced_plan",
     "user_only", "leader_held", "worker_held", "not_leader", "claude_failed", "launch_failed", "no_worker", "clean_incomplete",
     "git_failed", "journal_corrupt", "io_failed", "internal",
-    "leader_routes", "workspace_removed",
+    "leader_routes", "workspace_removed", "use_bash",
 })
 
 

@@ -70,7 +70,7 @@ class Base(unittest.TestCase):
         self._tmp.cleanup()
 
     def write(self, name, text, seal=True):
-        (self.dir / name).write_text(text.replace("@ROOT@", str(self.root)))
+        (self.dir / name).write_text(text.replace("@ROOT@", str(self.root)), encoding="utf-8")
         if seal and paths.ARCHIVE.match(name):
             seal_mod.seal(self.dir, [name])
 
@@ -104,13 +104,13 @@ class Basics(Base):
     def test_wrong_location_rejected(self):
         elsewhere = self.root / "docs" / KEY
         elsewhere.mkdir(parents=True)
-        (elsewhere / "prd.md").write_text(prd_text().replace("@ROOT@", str(self.root)))
+        (elsewhere / "prd.md").write_text(prd_text().replace("@ROOT@", str(self.root)), encoding="utf-8")
         errs = vp.validate(elsewhere / "prd.md", "design")
         self.assertEqual(len(errs), 1, errs)
         self.assertIn("prd must live at", errs[0])
 
     def test_wrong_filename_rejected(self):
-        (self.dir / "other.md").write_text(prd_text().replace("@ROOT@", str(self.root)))
+        (self.dir / "other.md").write_text(prd_text().replace("@ROOT@", str(self.root)), encoding="utf-8")
         errs = vp.validate(self.dir / "other.md", "design")
         self.assertEqual(len(errs), 1, errs)
         self.assertIn("prd must live at", errs[0])
@@ -552,7 +552,7 @@ class PhaseChain(Base):
 
 class ArchiveSeal(Base):
     def seal_prefix(self, text="first\nsecond\n", size=6):
-        (self.dir / "journal.jsonl").write_text(text)
+        (self.dir / "journal.jsonl").write_text(text, encoding="utf-8")
         seal_mod.seal_journal(self.dir, size)
 
     def phase2(self):
@@ -571,7 +571,7 @@ class ArchiveSeal(Base):
     def test_tampered_archive_fails_review(self):
         self.phase2()
         self.assertOk("review")
-        with (self.dir / "prd-p1.md").open("a") as f:
+        with (self.dir / "prd-p1.md").open("a", encoding="utf-8") as f:
             f.write("tampered\n")
         self.assertErr("review", "prd-p1.md changed since it was sealed")
 
@@ -592,13 +592,13 @@ class ArchiveSeal(Base):
     def test_changed_byte_in_sealed_journal_prefix_fails(self):
         self.phase2()
         self.seal_prefix()
-        (self.dir / "journal.jsonl").write_text("fIrst\nsecond\nthird\n")
+        (self.dir / "journal.jsonl").write_text("fIrst\nsecond\nthird\n", encoding="utf-8")
         self.assertErr("review", "journal.jsonl@6 changed since it was sealed")
 
 
 class Cli(Base):
     def run_cli(self, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
 
     def test_stages(self):
         self.write("prd.md", prd_text())
@@ -656,7 +656,7 @@ class Source(unittest.TestCase):
     def test_docstring_and_entry_point(self):
         self.assertIn("error[invalid_prd]", vp.__doc__)
         self.assertNotIn("printed to stdout", vp.__doc__)
-        src = SCRIPT.read_text()
+        src = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", src)
         self.assertIn("entry.cli(cli_main)", src)
 

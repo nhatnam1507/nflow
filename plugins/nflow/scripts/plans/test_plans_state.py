@@ -36,7 +36,7 @@ class StateBase(Base):
 
     def run_cli(self, *args):
         r = subprocess.run([sys.executable, str(PLANS / "state.py"), *args],
-                           capture_output=True, text=True, cwd=self.root)
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.root)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -66,7 +66,7 @@ class BrainstormStateTests(StateBase):
 
         self.assertEqual(sorted(out), ["key", "next", "plan", "skill"])
         self.assertEqual((out["skill"], out["key"]), ("brainstorm", KEY))
-        self.assertEqual(out["plan"]["dir"], str(self.dir))
+        self.assertEqual(Path(out["plan"]["dir"]), self.dir)
         self.assertEqual(sorted(out["next"]), ["blocking", "step", "tasks"])
         self.assertIsInstance(out["next"]["step"], str)
         self.assertIsInstance(out["next"]["blocking"], bool)
@@ -103,12 +103,12 @@ class BrainstormStateTests(StateBase):
 
         self.assertEqual(json.loads(out.getvalue()),
                          {"error": {"code": "internal", "message": "RuntimeError: boom", "hint": None}})
-        self.assertEqual(len((self.home / "errors.jsonl").read_text().splitlines()), 1)
+        self.assertEqual(len((self.home / "errors.jsonl").read_text(encoding="utf-8").splitlines()), 1)
 
     def test_docstring_and_source(self):
         self.assertIn('Always exits 0; a failure prints {"error": {"code", "message", "hint"}} so a skill '
                       "invocation never aborts.", state.__doc__)
-        text = (PLANS / "state.py").read_text()
+        text = (PLANS / "state.py").read_text(encoding="utf-8")
         self.assertNotIn("sys.exit(", text)
         self.assertIn("entry.inject(inject_main)", text)
 
@@ -136,7 +136,7 @@ class BrainstormStateTests(StateBase):
         for key, name in (("has-journal", "journal.jsonl"), ("has-prd", "prd.md")):
             with self.subTest(file=name):
                 (self.home / key).mkdir()
-                (self.home / key / name).write_text("")
+                (self.home / key / name).write_text("", encoding="utf-8")
 
                 out = self.run_cli(SID, key, "more", "words")
 
@@ -158,7 +158,7 @@ class BrainstormStateTests(StateBase):
         self.assertEqual(sorted(p.name for p in (self.home / "OLD-1").iterdir()), ["plan.md"])
 
     def test_no_legacy_text(self):
-        text = (PLANS / "state.py").read_text()
+        text = (PLANS / "state.py").read_text(encoding="utf-8")
 
         self.assertIsNone(re.search(r"Steps? \d", text))
         for legacy in ("plan.md", "tasks.md", "archive"):
@@ -282,7 +282,7 @@ class RunTests(StateBase):
         self.assertEqual(roles.mode("second"), (KEY, roles.load(KEY, "worker")))
 
     def test_no_sessions_import(self):
-        text = (PLANS / "state.py").read_text()
+        text = (PLANS / "state.py").read_text(encoding="utf-8")
 
         self.assertNotRegex(text, r"(?m)^(from utils import .*\bsessions\b|import .*\bsessions\b)")
         self.assertIn("utils/roles.py", state.__doc__)

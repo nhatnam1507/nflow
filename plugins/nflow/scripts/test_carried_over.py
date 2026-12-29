@@ -108,7 +108,7 @@ class CarriedJournalTests(Base):
                 self.assertCarried(lines, [expected])
 
     def test_unreadable_and_missing_journal(self):
-        with (self.dir / "journal.jsonl").open("a") as f:
+        with (self.dir / "journal.jsonl").open("a", encoding="utf-8") as f:
             f.write("not json\n{}\n")
         self.write_prd(VALID)
         errs = self.carried_errors()

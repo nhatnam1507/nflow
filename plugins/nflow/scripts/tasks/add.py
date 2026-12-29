@@ -50,7 +50,7 @@ def _refuse_removed(key, state, ws):
     if Path(journal.worktree_of(state, ws)).is_dir():
         return
     prd = paths.key_dir(key) / "prd.md"
-    repos = validate_task.read_prd_repos(prd.read_text().splitlines() if prd.is_file() else [])
+    repos = validate_task.read_prd_repos(prd.read_text(encoding="utf-8").splitlines() if prd.is_file() else [])
     if ws["repo"] not in repos or git.branch_exists(repos[ws["repo"]], ws["branch"]):
         return
     raise NflowError("workspace_removed", f"workspace {ws['name']} of {key} was removed (no worktree, no branch)",
@@ -108,7 +108,7 @@ def add(key, title, why, fixes=None, evidence=None, thread=None, workspace=None,
         # File first with exclusive create: a crash leaves a file without an event, never the reverse.
         (d / "tasks").mkdir(exist_ok=True)
         try:
-            with open(d / "tasks" / f"{task_id}.md", "x") as f:
+            with open(d / "tasks" / f"{task_id}.md", "x", encoding="utf-8") as f:
                 f.write(_task_text(task_id, title, ws, wanted, why))
         except FileExistsError:
             raise NflowError("io_failed", f"tasks/{task_id}.md exists with no journal event",
