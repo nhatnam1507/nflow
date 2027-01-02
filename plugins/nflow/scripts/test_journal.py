@@ -32,6 +32,7 @@ VALID = {
     "commit": event("commit", sha=SHA, tasks=["T1", "P1.verify.calc"]),
     "carried": event("carried", task="T1", workspace=WS),
     "phase_closed": event("phase_closed", outcome="done", note="n"),
+    "workspace": event("workspace", stage="plan", action="kept", workspace=WS),
 }
 
 
@@ -53,15 +54,13 @@ class Base(unittest.TestCase):
         else:
             os.environ["NFLOW_HOME"] = previous
 
-    def close_phase(self, phase):
-        jf.add(KEY, "phase_closed", phase=phase, stage="ship", outcome="done", note="")
-
 
 class ValidateTests(unittest.TestCase):
     def test_valid_events(self):
         for kind, ev in VALID.items():
             with self.subTest(kind=kind):
                 journal.validate(ev)
+        journal.validate({**VALID["workspace"], "action": "dropped", "note": "n"})
 
     def test_bad_events(self):
         bad = [
@@ -117,6 +116,14 @@ class ValidateTests(unittest.TestCase):
             ("carried bad task", "carried", {"task": "x"}),
             ("phase_closed bad outcome", "phase_closed", {"outcome": "failed"}),
             ("phase_closed no note", "phase_closed", {"note": None}),
+            ("workspace bad action", "workspace", {"action": "removed"}),
+            ("workspace dropped no note", "workspace", {"action": "dropped"}),
+            ("workspace dropped empty note", "workspace", {"action": "dropped", "note": ""}),
+            ("workspace dropped note int", "workspace", {"action": "dropped", "note": 1}),
+            ("workspace wrong stage", "workspace", {"stage": "build"}),
+            ("workspace none", "workspace", {"workspace": None}),
+            *((f"workspace missing {field}", "workspace",
+               {"workspace": {k: v for k, v in WS.items() if k != field}}) for field in WS),
         ]
         for name, kind, change in bad:
             with self.subTest(name):
@@ -231,7 +238,7 @@ class WriteTests(Base):
 
     def test_stamps_phase(self):
         jf.add(KEY, "prompt", stage="design", id="U1", prompt_id="p", text="a")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.add(KEY, "prompt", stage="design", id="U2", prompt_id="p", text="b")
         first, closed, last = self.lines()
         self.assertEqual((first["phase"], closed["phase"], last["phase"]), (1, 1, 2))
@@ -254,9 +261,9 @@ class WriteTests(Base):
 
     def test_two_phases_one_file(self):
         jf.task(KEY, "T1")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.task(KEY, "T2", phase=2)
-        self.close_phase(2)
+        jf.close_phase(KEY, 2)
         files = sorted(p.name for p in self.dir.iterdir() if p.name != ".journal.lock")
         self.assertEqual(files, ["journal.jsonl"])
         lines = self.lines()
@@ -270,11 +277,44 @@ class ReplayTests(Base):
         self.assertEqual(journal.replay(KEY), {"phase": 1, "tasks": {}, "worktrees": {}, "decisions": [],
                                                "commits": [], "closed": {}, "finished": False,
                                                "log": {"task": [], "decision": [], "prompt": []},
-                                               "used_decisions": []})
+                                               "used_decisions": [], "workspaces": {}})
+
+    def test_kept_workspaces_of_the_folded_phase(self):
+        second = {**WS, "name": "W2", "branch": "feat/y"}
+        third = {**WS, "name": "W3", "branch": "feat/z"}
+        jf.workspace_event(KEY, "kept", WS, phase=1)
+        jf.close_phase(KEY)
+        jf.workspace_event(KEY, "kept", {**second, "extra": "x"})
+        jf.workspace_event(KEY, "dropped", third, note="n")
+        self.assertEqual(journal.replay(KEY)["workspaces"], {"W2": second})
+        self.assertEqual(journal.replay(KEY, phase=1)["workspaces"], {"W1": WS})
+
+    def test_registered_workspaces(self):
+        def registered(phase):
+            return journal.registered_workspaces(journal.events_of(KEY), phase)
+
+        second = {"name": "W2", "repo": "calc", "branch": "feat/y", "base": "W1"}
+        third = {"name": "W3", "repo": "other", "branch": "feat/z", "base": "main"}
+        jf.task(KEY, "T1", workspace={**WS, "extra": "x"})
+        jf.task(KEY, "T2", kind="followup", workspace=second)
+        jf.task(KEY, "T3")
+        jf.task(KEY, "P1.verify.W9", kind="template", stage="review",
+                workspace={**WS, "name": "W9", "branch": "feat/v"})
+        jf.add(KEY, "carried", task="T1", phase=2, stage="plan", workspace=third)
+        self.assertEqual(registered(1), {})
+        self.assertEqual(registered(2), {"W1": WS, "W2": second})
+        self.assertEqual(registered(3), {"W1": WS, "W2": second, "W3": third})
+        renamed = {**WS, "name": "calc"}
+        jf.workspace_event(KEY, "kept", renamed)
+        self.assertEqual(registered(3), {"calc": renamed, "W2": second, "W3": third})
+        jf.workspace_event(KEY, "dropped", {**second, "branch": "feat/other"}, note="n")
+        self.assertIn("W2", registered(3))
+        jf.workspace_event(KEY, "dropped", second, note="n")
+        self.assertEqual(registered(3), {"calc": renamed, "W3": third})
 
     def test_phase_filter(self):
         jf.task(KEY, "T1")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.task(KEY, "T2", phase=2)
         self.assertEqual(journal.replay(KEY)["phase"], 2)
         self.assertEqual(list(journal.replay(KEY)["tasks"]), ["T2"])
@@ -349,7 +389,7 @@ class ReplayTests(Base):
         jf.task(KEY, "T2")
         jf.status(KEY, "T1", "done")
         jf.status(KEY, "T2", "dropped")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.task(KEY, "T3", phase=2)
         state = journal.replay(KEY)
         self.assertEqual(state["closed"], {"T1": "done", "T2": "dropped"})
@@ -358,7 +398,7 @@ class ReplayTests(Base):
     def test_carried_moves_task_to_new_phase(self):
         jf.task(KEY, "T1", workspace=WS)
         jf.status(KEY, "T1", "blocked")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.add(KEY, "carried", task="T1", phase=2, stage="plan", workspace={**WS, "branch": "feat/y"})
         state = journal.replay(KEY)
         self.assertEqual(state["closed"], {})
@@ -372,7 +412,7 @@ class ReplayTests(Base):
         jf.add(KEY, "commit", stage="build", sha=SHA, tasks=["T1"])
         jf.add(KEY, "worktree", stage="plan", workspace="W1", action="created", path="/a")
         jf.add(KEY, "worktree", stage="plan", workspace="W1", action="reused", path="/b")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.add(KEY, "decision", stage="design", id="D2", who="user", question="q", chosen="c")
         state = journal.replay(KEY)
         self.assertEqual([d["id"] for d in state["decisions"]], ["D1", "D2"])
@@ -476,7 +516,7 @@ class AttemptTests(Base):
         jf.status(KEY, "T1", "in_progress")
         jf.status(KEY, "T1", "pending")
         jf.add(KEY, "review", task="T1", verdict="FAIL", stage="review")
-        self.close_phase(1)
+        jf.close_phase(KEY, 1)
         jf.status(KEY, "T1", "done", phase=2)
         jf.add(KEY, "carried", task="T1", phase=2, stage="plan", workspace=WS)
         t = journal.replay(KEY)["tasks"]["T1"]

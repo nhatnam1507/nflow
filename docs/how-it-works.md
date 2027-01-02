@@ -14,7 +14,7 @@ Work on a key runs in phases. A phase is one cycle under one approved prd:
 2. **Build** (`/nflow:build`, one session per workspace, or the leader's background workers). Each ready task is claimed, implemented by the engineer and reviewed by the code-reviewer. `P<N>.verify.<workspace>` closes after the workspace's tasks, when its verify command passes.
 3. **Ship** (`/nflow:commit`, `/nflow:pr`). Commits are recorded in the journal; follow-up tasks close with their commit.
 
-A change to an approved prd's goal, scope, acceptance criteria or approach starts phase `N+1` through `/nflow:brainstorm`. `plans/archive.py` freezes the old prd as `prd-p<N>.md`, and the new prd's `## Carried over` section says, for each earlier task and decision, whether it is done, carried, dropped, kept or reverted.
+A change to an approved prd's goal, scope, acceptance criteria or approach starts phase `N+1` through `/nflow:brainstorm`. `plans/archive.py` freezes the old prd as `prd-p<N>.md`, and the new prd's `## Carried over` section says, for each earlier task and decision, whether it is done, carried, dropped, kept or reverted. The new prd also keeps every workspace registered in an earlier phase, even one with no new task, unless `## Carried over` drops it with `- W<n>: dropped — <why>` (the repo name for an implicit workspace).
 
 ## Tasks
 

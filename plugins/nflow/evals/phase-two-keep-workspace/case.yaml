@@ -1,0 +1,35 @@
+schema_version: "1.1"
+name: phase-two-keep-workspace
+tags: [brainstorm, phase]
+runs: 1
+context:
+  scaffold_script: scaffold.sh
+execution:
+  prompt: "Run /nflow:brainstorm CALC-1 first. Then: the only change to the goal is more tests on W2: the tests of package calc must also assert Add(-1,1)==0, Sub(3,5)==-2 and Mul(0,7)==0. Write the phase 2 prd; AskUserQuestion is not available, so decide yourself and do not wait for an answer."
+  max_turns: 40
+  timeout_seconds: 1800
+  allowed_tools: [Skill, Read, Glob, Grep, Write, Edit, Bash, Agent]
+graders:
+  - name: phase-closed
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/journal.jsonl}
+    pattern: '"event": "phase_closed"'
+    arm: both
+  - name: phase-2-header
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- Phase: 2\s*$'
+    flags: m
+    arm: both
+  - name: base-kept
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- W1: repo=calc branch=feat/CALC-1-calc\s'
+    flags: m
+    arm: both
+  - name: stack-kept
+    type: regex
+    target: {source: file, path: .nflow/CALC-1/prd.md}
+    pattern: '^- W2: repo=calc branch=\S+ base=W1\s*$'
+    flags: m
+    arm: both

@@ -8,10 +8,14 @@ CLI:
       refuse two same-repo tasks that change the same file with no After path between them, resolve
       each task's workspace (without a '## Workspaces' section a workspace is a repo), reject same-repo
       After edges across workspaces that are not in the base chain. In phase 2 and later it also
-      carries over or drops the tasks the prd lists in '## Carried over'.
-      Appends, in this order: carried events, dropped status events, task events (kind planned),
-      one P<N>.verify.<workspace> template per workspace. Prints
+      carries over or drops the tasks the prd lists in '## Carried over', records as kept each
+      earlier workspace the prd still has without a planned task, and records each workspace
+      '## Carried over' drops.
+      Appends, in this order: carried events, dropped status events, workspace events (kept, then
+      dropped), task events (kind planned), one P<N>.verify.<workspace> template per workspace with
+      a planned task. Prints
       {"registered": [ids], "skipped": [ids], "carried": [ids], "dropped": [ids],
+       "kept_workspaces": [names], "dropped_workspaces": [names],
        "workspaces": {"T1": "<name>", ...}, "waves": [[ids], ...], "unlinked": {"T2": ["T1"], ...}}
       waves is the parallel order of the live phase; unlinked lists the After edges of the new tasks
       whose two tasks change no common file (only code use can justify them).
@@ -128,6 +132,25 @@ def carry_over(d, state, prev_tasks, prd_lines, declared, branch):
     return errors, carried, dropped, resolved
 
 
+def workspace_events(events, state, prd_lines, used):
+    """(kept, dropped) workspace events of the live phase; `used` names the workspaces with a planned task."""
+    phase = state["phase"]
+    registered = journal.registered_workspaces(events, phase)
+    places = {workspaces.place(ws) for ws in registered.values()}
+    kept = [{"event": "workspace", "action": "kept", "workspace": ws, "stage": "plan"}
+            for name, ws in workspaces.prd_workspaces(prd_lines).items()
+            if workspaces.place(ws) in places and name not in used and name not in state["workspaces"]]
+    journaled = {(e["workspace"]["name"], workspaces.place(e["workspace"])) for e in events
+                 if e.get("event") == "workspace" and e["action"] == "dropped" and e.get("phase") == phase}
+    listed = validate_prd.carried_workspaces(
+        validate_prd.read_carried(validate_prd.split_sections(prd_lines))[0])
+    dropped = [{"event": "workspace", "action": "dropped", "workspace": old, "stage": "plan", "note": why}
+               for name, (disposition, why) in listed.items()
+               if disposition == "dropped" and (old := registered.get(name))
+               and (name, workspaces.place(old)) not in journaled]
+    return kept, dropped
+
+
 def closed_after_errors(state, prev_tasks, new_after, carried_ids):
     """A task of the live phase After a closed task that is neither done nor carried could never start."""
     errors = []
@@ -152,9 +175,10 @@ def verify_events(phase, planned, existing):
             for name, (ws, after) in by_workspace.items() if f"P{phase}.verify.{name}" not in existing]
 
 
-def check(d, files, state, known, prev_tasks):
+def check(d, files, events, state, known, prev_tasks):
     """(errors, plan) for the task files against the key's prd. plan: {events, registered, skipped,
-    carried, dropped, workspaces, unlinked}; the events are in append order."""
+    carried, dropped, kept_workspaces, dropped_workspaces, workspaces, unlinked}; the events are in
+    append order."""
     prd = d / "prd.md"
     errors = validate_prd.validate(prd, "build")
     if errors or not files:
@@ -213,9 +237,11 @@ def check(d, files, state, known, prev_tasks):
                 errors.append(f"{i}: After {a} is in workspace {wa['name']}, which is not in the base chain "
                               f"of {wi['name']} (the workspace of {i})")
     used = {ws["name"] for ws in planned.values()}
+    kept_ws, dropped_ws = workspace_events(events, state, prd_lines, used)
+    present = used | {e["workspace"]["name"] for e in kept_ws} | state["workspaces"].keys()
     for name, ws in declared.items():
         base = workspaces.base_workspace(ws)
-        if name in used and base in declared and base not in used:
+        if name in used and base in declared and base not in present:
             errors.append(f"workspace {base} is the base of {name} but no task uses it; "
                           "worktree.py could not fork from it")
     for name in sorted({ws["name"] for ws in resolved.values()}):
@@ -228,11 +254,14 @@ def check(d, files, state, known, prev_tasks):
                     "title": journal.TITLE.match(texts[i].splitlines()[0]).group(2), "workspace": resolved[i]}
                    for i in texts]
     return [], {
-        "events": carried + dropped + task_events + verify_events(phase, planned, state["tasks"]),
+        "events": carried + dropped + kept_ws + dropped_ws + task_events
+                  + verify_events(phase, planned, state["tasks"]),
         "registered": list(texts),
         "skipped": [f.stem for f in files if f.stem in registered],
         "carried": [e["task"] for e in carried],
         "dropped": [e["task"] for e in dropped],
+        "kept_workspaces": [e["workspace"]["name"] for e in kept_ws],
+        "dropped_workspaces": [e["workspace"]["name"] for e in dropped_ws],
         "workspaces": {f.stem: planned[f.stem]["name"] for f in files if f.stem in planned},
         "unlinked": {i: deps for i, deps in unlinked.items() if deps},
     }
@@ -245,7 +274,7 @@ def register(key, dry_run=False):
         state = journal.fold(events)
         known = {e["task"] for e in state["log"]["task"]}  # any phase, ids written ahead included
         prev_tasks = journal.fold(events, state["phase"] - 1)["tasks"] if state["phase"] > 1 else {}
-        errors, plan = check(d, collect(d / "tasks"), state, known, prev_tasks)
+        errors, plan = check(d, collect(d / "tasks"), events, state, known, prev_tasks)
         if errors:
             raise NflowError("invalid_plan", "\n".join(errors))
         new = [{"phase": state["phase"], **e, "by": journal.actor("register.py")} for e in plan.pop("events")]

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import journal_fixtures as jf
 from test_old_layout import make_old_layout
-from test_validate_prd import KEY, Base as PrdBase, archive_text, phase_header, prd_text
+from test_validate_prd import KEY, Base as PrdBase, archive_text, phase_header, prd_text, with_sections
 from test_validate_task import TASK
 from tasks import register as reg
 from utils import journal
@@ -47,13 +47,9 @@ class Base(PrdBase):
     def events(self):
         return journal.read_events(self.journal_path)
 
-    def write_prd(self, header="", carried=None, workspaces=()):
-        text = prd_text(extra_header=header + f"- Repo: repo2 {self.root2}\n")
-        if carried:
-            text = text.replace("## Scope", f"## Carried over\n{carried}\n\n## Scope")
-        if workspaces:
-            text = text.replace("## Open questions", "## Workspaces\n" + "\n".join(workspaces) + "\n\n## Open questions")
-        self.write("prd.md", text)
+    def write_prd(self, header="", carried=None, workspaces=(), branch="feat/KEY-1-thing"):
+        text = prd_text(extra_header=header + f"- Repo: repo2 {self.root2}\n").replace("feat/KEY-1-thing", branch)
+        self.write("prd.md", with_sections(text, carried, workspaces))
 
     def task(self, n, **kwargs):
         (self.dir / "tasks").mkdir(exist_ok=True)
@@ -80,7 +76,7 @@ class Base(PrdBase):
         jf.status(KEY, "T1", "done")
         jf.task(KEY, "T2", after=["T1"], workspace=W1)
         jf.task(KEY, "T3", after=["T1"], workspace=W1)
-        jf.add(KEY, "phase_closed", outcome="done", note="n", stage="ship", phase=1)
+        jf.close_phase(KEY)
         self.write("prd-p1.md", archive_text(1))
         self.write_prd(header=phase_header(), carried=CARRIED, workspaces=(W1_LINE, *extra_workspaces))
 
@@ -175,12 +171,14 @@ class RegisterTests(Base):
         self.task(3, after="T1", file="src/c.go")
         self.assertEqual(reg.register(KEY),
                          {"registered": ["T1", "T2", "T3"], "skipped": [], "carried": [], "dropped": [],
+                          "kept_workspaces": [], "dropped_workspaces": [],
                           "workspaces": {"T1": "repo", "T2": "repo", "T3": "repo"},
                           "waves": [["T1"], ["T2", "T3"]], "unlinked": {"T3": ["T1"]}})
 
 
 class DryRunTests(Base):
-    KEYS = ["registered", "skipped", "carried", "dropped", "workspaces", "unlinked", "waves"]
+    KEYS = ["registered", "skipped", "carried", "dropped", "kept_workspaces", "dropped_workspaces", "workspaces",
+            "unlinked", "waves"]
 
     def test_prints_the_object_and_writes_nothing(self):
         self.task(1)
@@ -378,7 +376,7 @@ class CarryAfterTests(Base):
         jf.status(KEY, "T1", "done")
         jf.task(KEY, "T2", after=["T1"], workspace=W1)
         jf.task(KEY, "T3", after=["T2" if chain else "T1"], workspace=W1)
-        jf.add(KEY, "phase_closed", outcome="done", note="n", stage="ship", phase=1)
+        jf.close_phase(KEY)
         self.write("prd-p1.md", archive_text(1))
 
     def test_carried_task_after_a_dropped_task_refused(self):
@@ -405,6 +403,93 @@ class CarryAfterTests(Base):
         (self.dir / "tasks" / "T2.md").write_text(task_text(2, after="T1", repo="legacy", file="src/p2.go"),
                                                  encoding="utf-8")
         self.refused("T2: repo legacy is not in the phase 2 prd header")
+
+
+class KeptWorkspaceTests(Base):
+    def close_phase_one(self, *registered):
+        """Phase 1 with one done task T<n> per workspace, then closed."""
+        for n, ws in enumerate(registered, 1):
+            declared = ws["name"] if ws["name"] != ws["repo"] else None
+            self.task(n, repo=ws["repo"], workspace=declared, file=f"src/p{n}.go")
+            jf.task(KEY, f"T{n}", workspace=ws)
+            jf.status(KEY, f"T{n}", "done")
+        jf.close_phase(KEY, 1)
+        self.write("prd-p1.md", archive_text(1))
+
+    def kept_base_setup(self):
+        self.close_phase_one(W1)
+        self.write_prd(header=phase_header(), carried="- T1: done", workspaces=(W1_LINE, W2_LINE))
+        self.task(2, workspace="W2", file="src/b.go")
+
+    def drop_setup(self):
+        self.close_phase_one(W1, W2)
+        self.write_prd(header=phase_header(), carried="- T1: done\n- T2: done\n- W2: dropped — merged",
+                       workspaces=(W1_LINE,))
+
+    def workspace_events(self, action):
+        return [e for e in self.events() if e["event"] == "workspace" and e["action"] == action]
+
+    def test_kept_base_without_task(self):
+        self.kept_base_setup()
+        self.assertEqual(reg.register(KEY)["kept_workspaces"], ["W1"])
+        kept = self.workspace_events("kept")
+        self.assertEqual([(e["stage"], e["phase"], e["workspace"]) for e in kept], [("plan", 2, W1)])
+        state = self.state()
+        self.assertEqual(journal.workspace_list(state), [W1, W2])
+        self.assertNotIn("P2.verify.W1", state["tasks"])
+
+    def test_rerun_appends_nothing(self):
+        self.kept_base_setup()
+        reg.register(KEY)
+        lines = self.line_count()
+        again = reg.register(KEY)
+        self.assertEqual((again["kept_workspaces"], again["dropped_workspaces"]), ([], []))
+        self.assertEqual(self.line_count(), lines)
+
+    def test_unused_base_never_registered_refused(self):
+        self.close_phase_one({**IMPLICIT, "name": "repo2", "repo": "repo2"})
+        self.write_prd(header=phase_header(), carried="- T1: done", workspaces=(W1_LINE, W2_LINE))
+        self.task(2, workspace="W2", file="src/b.go")
+        self.refused("workspace W1 is the base of W2 but no task uses it; worktree.py could not fork from it")
+
+    def test_dropped_workspace_journaled_once(self):
+        self.drop_setup()
+        self.assertEqual(reg.register(KEY)["dropped_workspaces"], ["W2"])
+        self.assertEqual(reg.register(KEY)["dropped_workspaces"], [])
+        dropped = self.workspace_events("dropped")
+        self.assertEqual([(e["workspace"], e["note"]) for e in dropped], [(W2, "merged")])
+        jf.close_phase(KEY, 2)
+        self.write("prd-p2.md", archive_text(2))
+        self.write_prd(header=phase_header(3, 2), workspaces=(W1_LINE,))
+        self.assertOk("design")
+
+    def test_dry_run_matches(self):
+        self.drop_setup()
+        lines = self.line_count()
+        dry = reg.register(KEY, dry_run=True)
+        self.assertEqual(self.line_count(), lines)
+        self.assertEqual((dry["kept_workspaces"], dry["dropped_workspaces"]), (["W1"], ["W2"]))
+        self.assertEqual(dry, reg.register(KEY))
+
+    def test_implicit_dropped_with_new_branch_stays_registered(self):
+        self.task(1)
+        self.task(2, after="T1", file="src/b.go")
+        jf.task(KEY, "T1", workspace=IMPLICIT)
+        jf.status(KEY, "T1", "done")
+        jf.task(KEY, "T2", after=["T1"], workspace=IMPLICIT)
+        jf.close_phase(KEY, 1)
+        self.write("prd-p1.md", archive_text(1))
+        self.write_prd(header=phase_header(), branch="feat/KEY-1-new",
+                       carried="- T1: done\n- T2: carried — needed\n- repo: dropped — merged")
+        reg.register(KEY)
+        jf.close_phase(KEY, 2)
+        self.write_prd(header=phase_header(3, 2))
+        text = self.prd.read_text(encoding="utf-8")
+        self.prd.write_text(text.replace(f"- Repo: repo {self.root}\n", ""), encoding="utf-8")
+        errs = self.errs("design")
+        expected = "workspace repo (repo repo, branch feat/KEY-1-new) was registered in an earlier phase"
+        self.assertTrue(any(e.startswith(expected) for e in errs), errs)
+
 
 if __name__ == "__main__":
     unittest.main()

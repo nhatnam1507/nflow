@@ -42,6 +42,15 @@ None
 """
 
 
+def with_sections(text, carried=None, workspaces=()):
+    """`text` with a '## Carried over' and a '## Workspaces' section, each only when given."""
+    if carried:
+        text = text.replace("## Scope", f"## Carried over\n{carried}\n\n## Scope")
+    if workspaces:
+        text = text.replace("## Open questions", "## Workspaces\n" + "\n".join(workspaces) + "\n\n## Open questions")
+    return text
+
+
 def archive_text(n, status="approved"):
     return prd_text(status=status, extra_header=f"- Phase: {n}\n")
 
@@ -473,9 +482,8 @@ class CarriedOver(Base):
                                    "T3": ("dropped", "no longer needed"), "D1": ("kept", "keep the ADR"),
                                    "D2": ("reverted", "wrong call")})
         self.assertEqual(vp.read_carried(vp.split_sections(prd_text().splitlines())), ({}, []))
+        self.assertEqual(self.read("- U1: done"), ({"U1": ("done", None)}, []))
         cases = [
-            ("unexpected line '- U1: done'", "- U1: done"),
-            ("unexpected line '- S1: done'", "- S1: done"),
             ("unexpected line '- T1 bogus'", "- T1 bogus"),
             ("unexpected line '- T1: moved — x'", "- T1: moved — x"),
             ("T1 is done and takes no text", "- T1: done — extra"),
@@ -494,10 +502,121 @@ class CarriedOver(Base):
                 self.assertIn(needle, errs[0])
 
     def test_unexpected_line_error_shows_usage(self):
-        err = self.read("- U1: done")[1][0]
+        err = self.read("- U1 done")[1][0]
         self.assertIn("(use '- T<n>: done|carried — <why>|dropped — <why>', "
                       "'- D<n>: kept — <text>|reverted — <why>')", err)
-        self.assertEqual(self.read("- U1: done")[0], {})
+        self.assertEqual(self.read("- U1 done")[0], {})
+
+
+class KeptWorkspaces(Base):
+    DEP = {"name": "W2", "repo": "repo", "branch": "feat/KEY-1-dep", "base": "main"}
+    IMPLICIT = {"name": "repo", "repo": "repo", "branch": "feat/KEY-1-old", "base": "main"}
+    DEP_LINE = "- W2: repo=repo branch=feat/KEY-1-dep base=main"
+
+    def register(self, ws):
+        # A workspace event, not a task: a phase 1 task would also have to be listed under '## Carried over'.
+        jf.workspace_event(KEY, "kept", ws, phase=1)
+
+    def write_phase(self, lines=(), carried=None, phase=2, branch="feat/KEY-1-thing"):
+        for n in range(1, phase):
+            self.write(f"prd-p{n}.md", archive_text(n))
+        text = prd_text(extra_header=phase_header(phase, phase - 1)).replace("feat/KEY-1-thing", branch)
+        self.write("prd.md", with_sections(text, carried, lines))
+
+    def workspace_errors(self, stage="design", prefixes=("workspace ", "Carried over")):
+        return [e for e in self.errs(stage) if e.startswith(prefixes)]
+
+    @staticmethod
+    def missing(name, branch):
+        return (f"workspace {name} (repo repo, branch {branch}) was registered in an earlier phase: "
+                f"keep it in the prd or add '- {name}: dropped — <why>' to '## Carried over'")
+
+    def reset_journal(self):
+        (self.dir / "journal.jsonl").unlink(missing_ok=True)
+
+    def test_missing_workspace(self):
+        cases = [
+            ("declared", self.DEP, 2, "W2", "feat/KEY-1-dep"),
+            ("implicit", self.IMPLICIT, 2, "repo", "feat/KEY-1-old"),
+            ("two phases earlier", self.DEP, 3, "W2", "feat/KEY-1-dep"),
+        ]
+        for label, ws, phase, name, branch in cases:
+            self.reset_journal()
+            self.register(ws)
+            self.write_phase(phase=phase)
+            for stage in ("design", "build", "review"):
+                with self.subTest(label, stage=stage):
+                    self.assertEqual(self.workspace_errors(stage), [self.missing(name, branch)])
+
+    def test_kept_or_dropped_passes(self):
+        cases = [
+            ("declared kept", self.DEP, {"lines": [self.DEP_LINE]}),
+            ("declared dropped", self.DEP, {"carried": "- W2: dropped — merged"}),
+            ("implicit kept", self.IMPLICIT, {"branch": "feat/KEY-1-old"}),
+            ("implicit dropped", self.IMPLICIT, {"carried": "- repo: dropped — merged"}),
+            ("implicit declared", self.IMPLICIT,
+             {"lines": ["- W1: repo=repo branch=feat/KEY-1-old base=main"]}),
+        ]
+        for label, ws, prd in cases:
+            with self.subTest(label):
+                self.reset_journal()
+                self.register(ws)
+                self.write_phase(**prd)
+                for stage in ("design", "build", "review"):
+                    self.assertOk(stage)
+
+    def test_errors(self):
+        dep = "repo repo, branch feat/KEY-1-dep"
+        cases = [
+            ("unknown drop", {"lines": [self.DEP_LINE], "carried": "- W9: dropped — x"},
+             "Carried over: W9 is not a workspace registered in an earlier phase"),
+            ("still present", {"lines": [self.DEP_LINE], "carried": "- W2: dropped — x"},
+             f"Carried over: W2 is dropped, but the prd still has {dep}"),
+            ("disposition", {"carried": "- W2: kept — x"},
+             "Carried over: W2 is kept, but a workspace can only be dropped; to keep it, leave it in the prd"),
+            ("reused name", {"lines": ["- W2: repo=repo branch=feat/KEY-1-new base=main"],
+                             "carried": "- W2: dropped — x"},
+             f"workspace W2 was registered as {dep}; use a new W<n> for repo repo, branch feat/KEY-1-new"),
+            ("renamed", {"lines": ["- W5: repo=repo branch=feat/KEY-1-dep base=main"]},
+             f"workspace W2 ({dep}) must keep its name; the prd has it as W5"),
+            ("turned implicit", {"branch": "feat/KEY-1-dep"},
+             f"workspace W2 ({dep}) must keep its name; the prd has it as repo"),
+        ]
+        self.register(self.DEP)
+        for label, prd, expected in cases:
+            with self.subTest(label):
+                self.write_phase(**prd)
+                self.assertEqual(self.workspace_errors(), [expected])
+
+    def test_drop_without_text(self):
+        self.register(self.DEP)
+        self.write_phase(carried="- W2: dropped")
+        self.assertEqual(self.workspace_errors(), ["Carried over: W2 needs '— <text>' after dropped"])
+
+    def test_drop_line_is_not_a_task(self):
+        self.register(self.DEP)
+        jf.task(KEY, "T1")
+        self.write_phase(carried="- T1: carried — still needed\n- W2: dropped — merged")
+        self.assertEqual(self.workspace_errors(), [])
+
+    def test_skipped_after_registration_then_required_next_phase(self):
+        self.register(self.DEP)
+        jf.task(KEY, "T2", phase=2, workspace=self.IMPLICIT)
+        self.write_phase(branch="feat/KEY-1-old")
+        for stage in ("build", "review"):
+            with self.subTest(stage):
+                self.assertEqual(self.workspace_errors(stage, "workspace "), [])
+        jf.close_phase(KEY, phase=2)
+        self.write_phase(phase=3)
+        self.assertEqual(self.workspace_errors(prefixes="workspace "),
+                         [self.missing("W2", "feat/KEY-1-dep"), self.missing("repo", "feat/KEY-1-old")])
+
+    def test_implicit_dropped_with_new_branch(self):
+        self.register(self.IMPLICIT)
+        self.write_phase(carried="- repo: dropped — merged", branch="feat/KEY-1-new")
+        for stage in ("design", "build", "review"):
+            with self.subTest(stage):
+                self.assertEqual(self.workspace_errors(stage), [])
 
 
 class PhaseChain(Base):

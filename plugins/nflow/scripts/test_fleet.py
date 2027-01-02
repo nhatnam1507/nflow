@@ -275,7 +275,7 @@ class BaseHoldTests(FleetBase):
 
 class FactsTests(FleetBase):
     KEYS = {"finished", "stopped", "hold", "has_worktree", "record", "listed_ok", "row", "alive", "age",
-            "uncommitted", "runnable", "signature"}
+            "uncommitted", "runnable", "signature", "pending_followup"}
 
     def setUp(self):
         super().setUp()
@@ -347,7 +347,7 @@ class FactsTests(FleetBase):
 def facts(**over):
     base = {"finished": False, "stopped": False, "hold": None, "has_worktree": True, "record": record(),
             "listed_ok": True, "row": row(), "alive": False, "age": 100.0, "uncommitted": False, "runnable": False,
-            "signature": {"tasks": {}, "uncommitted": False}}
+            "signature": {"tasks": {}, "uncommitted": False}, "pending_followup": False}
     return {**base, **over}
 
 
@@ -374,6 +374,12 @@ class StateOfTests(unittest.TestCase):
             self.check("done", finished=True, record=None)
         with self.subTest("beats a stop"):
             self.check("done", finished=True, stopped=True)
+
+    def test_1_pending_followup_is_not_done(self):
+        with self.subTest("due or not"):
+            self.check("resting", finished=True, pending_followup=True)
+        with self.subTest("waiting for its base"):
+            self.check("waiting_base", finished=True, pending_followup=True, hold="base W1 has non-terminal tasks")
 
     def test_2_stopped(self):
         self.check("stopped", stopped=True, hold="base W1 uncommitted")
@@ -433,11 +439,11 @@ class StateOfTests(unittest.TestCase):
     def test_1_due_followup_is_not_done(self):
         sig = {"tasks": {"T3": "pending"}, "uncommitted": False}
         with self.subTest("finished with a due follow-up"):
-            self.check("resting", finished=True, signature=sig, runnable=True, record=record(woken_for={"tasks": {}}))
+            self.check("resting", finished=True, pending_followup=True, signature=sig, runnable=True, record=record(woken_for={"tasks": {}}))
         with self.subTest("without a record"):
-            self.check("idle", finished=True, signature=sig, runnable=True, record=None, listed_ok=False)
+            self.check("idle", finished=True, pending_followup=True, signature=sig, runnable=True, record=None, listed_ok=False)
         with self.subTest("woken for it"):
-            self.check("needs_user", finished=True, signature=sig, runnable=True, record=record(woken_for=dict(sig)))
+            self.check("needs_user", finished=True, pending_followup=True, signature=sig, runnable=True, record=record(woken_for=dict(sig)))
 
     def test_state_of_is_pure(self):
         with mock.patch("builtins.open", side_effect=OSError), mock.patch("subprocess.run", side_effect=OSError), \
@@ -588,6 +594,33 @@ class ViewTests(FleetBase):
         jf.task(KEY, "T4", kind="followup", workspace=W1)
         jf.status(KEY, "T3", "done")
         self.assertEqual([f["id"] for f in self.views()["W1"]["followups"]], ["T2", "T4"])
+
+    def kept_w2(self):
+        """Phase 2 of a key: W1 has the open task T3, W2 (based on W1) is kept without tasks."""
+        self.plan(W1, W2_STACKED)
+        jf.status(KEY, "T1", "done")
+        jf.status(KEY, "T2", "done")
+        jf.close_phase(KEY)
+        jf.task(KEY, "T3", phase=2, workspace=W1)
+        jf.workspace_event(KEY, "kept", W2_STACKED)
+
+    def test_kept_workspace_is_done(self):
+        self.kept_w2()
+        jf.task(KEY, "P2.verify.W1", kind="template", stage="review", phase=2, after=["T3"], workspace=W1)
+        jf.status(KEY, "T3", "done", phase=2)
+        jf.status(KEY, "P2.verify.W1", "done", phase=2)
+        v = fleet.view(KEY, None)
+        w2 = fleet.find(v, "W2")
+        self.assertEqual((w2["state"], w2["tasks"]), ("done", {"done": 0, "open": 0, "total": 0}))
+        self.assertTrue(v["finished"])
+
+    def test_blocked_followup_stays_done(self):
+        self.kept_w2()
+        jf.task(KEY, "T4", kind="followup", phase=2, workspace=W2_STACKED)
+        self.assertEqual(self.views()["W2"]["state"], "waiting_base")
+        jf.status(KEY, "T4", "blocked", phase=2)
+        self.assertFalse(self.facts_of(W2_STACKED)["pending_followup"])
+        self.assertEqual(self.views()["W2"]["state"], "done")
 
     def test_read_without_tasks(self):
         (self.tmp / "home" / KEY).mkdir(parents=True)

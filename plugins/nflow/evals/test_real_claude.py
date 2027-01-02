@@ -137,11 +137,11 @@ class RealClaudeTests(unittest.TestCase):
         text = (EVALS / "README.md").read_text(encoding="utf-8")
         lines = text.splitlines()
         self.assertIn("(Go, Node 26.13.1, Claude Code 2.1.329, bubblewrap)", text)
-        for needed in ("42 cases", "2.1.329", "2.1.318", "trace.jsonl", "evals and unit tests"):
+        for needed in ("43 cases","2.1.329", "2.1.318", "trace.jsonl", "evals and unit tests"):
             self.assertIn(needed, text)
         self.assertNotIn(SMOKE_NEEDLE, text)
         self.assertNotIn("leader-wakes-worker", text)
-        self.assertEqual(42,len(list(EVALS.glob("*/case.yaml"))))
+        self.assertEqual(43,len(list(EVALS.glob("*/case.yaml"))))
         for row in METRIC_ROWS:
             self.assertIn(row, lines)
         for start, enforcer in RULE_ENFORCERS.items():

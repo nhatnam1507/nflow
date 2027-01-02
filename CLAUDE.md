@@ -26,7 +26,7 @@ plugins/nflow/evals/regress.sh                           # compare against origi
 ```
 
 - The pass/fail verdict comes from `evals/compare.py`, not from the exit code of `run.sh`. Scaffold scripts refuse to run outside Docker.
-- Eval output has a prefix like `[27/42]` on each run and case result line, and a heartbeat line `[27/42] <case> running 30s` after each 30 s without a result. `regress.sh` labels its suites `baseline` and `new` through `NFLOW_EVAL_LABEL`. Details: `plugins/nflow/evals/README.md`.
+- Eval output has a prefix like `[27/43]` on each run and case result line, and a heartbeat line `[27/43] <case> running 30s` after each 30 s without a result. `regress.sh` labels its suites `baseline` and `new` through `NFLOW_EVAL_LABEL`. Details: `plugins/nflow/evals/README.md`.
 
 ## Architecture
 ### State lives on disk, written only by scripts
@@ -44,7 +44,7 @@ One folder per key (usually a Jira ticket): `~/.nflow/<key>/`. `NFLOW_HOME` over
 
 - `utils/entry.py` writes one `run` line per script and hook run and `utils/claude_cli.py` writes one `claude` line per `claude` call, both through `utils/trace.py`. `utils/claude_cli.py` is the only place that runs `claude`.
 - `utils/journal.py` replays the journal; the rules are data there: `TRANSITIONS`, `ATTEMPT_CAPS`, `REDO_FROM`. `utils/identity.py` is the only reader of `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PID` and `CLAUDE_JOB_DIR`.
-- Status writers: `tasks/claim.py` (`pending` to `in_progress`; build claims each ready task on its own), `tasks/set_status.py` (every other change), SubagentStop hook `hooks/subagent_lifecycle.py` (`returned`), `tasks/register.py` (`dropped` at a new phase; its `carried` events are an event type, not a status, and the task is `pending` again).
+- Status writers: `tasks/claim.py` (`pending` to `in_progress`; build claims each ready task on its own), `tasks/set_status.py` (every other change), SubagentStop hook `hooks/subagent_lifecycle.py` (`returned`), `tasks/register.py` (`dropped` at a new phase; its `carried` events are an event type, not a status, and the task is `pending` again). `tasks/register.py` also writes the `workspace` events (`kept`, `dropped`).
 - Caps (`ATTEMPT_CAPS`): planned 2 redos, follow-up 2, template 5. `--decision D<n>` of a user decision lifts a cap once.
 - Brainstorm runs 8 template tasks per phase (`P<N>.gather`, `clarify`, `draft`, `prd-review`, `approve`, `decompose`, `register`, `worktrees`), each closed by `tasks/set_status.py`. `plans/archive.py` closes a new phase. Build closes `P<N>.verify.<workspace>` after the workspace's tasks.
 

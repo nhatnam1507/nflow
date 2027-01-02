@@ -26,7 +26,7 @@ plugins/nflow/evals/run.sh plugins/nflow
 
 Each unit suite must run from its own directory. Evals run real Claude sessions in Docker and cost money; `plugins/nflow/evals/regress.sh` compares a change against `origin/main`. Run it for any change to a skill, agent or hook.
 
-Eval output starts each run and result line with a prefix like `[27/42]`, and prints `[27/42] <case> running 30s` after each 30 s without a result. `regress.sh` labels its two suites `[baseline ...]` and `[new ...]`. Details are in [the evals README](../plugins/nflow/evals/README.md).
+Eval output starts each run and result line with a prefix like `[27/43]`, and prints `[27/43] <case> running 30s` after each 30 s without a result. `regress.sh` labels its two suites `[baseline ...]` and `[new ...]`. Details are in [the evals README](../plugins/nflow/evals/README.md).
 
 Verification is evals and unit tests: there are no smoke checks. Evals grade the model's judgment, that real Claude Code runs the plugin's hooks, and through the journal that the model ran a step; script behavior is covered by unit tests.
 

@@ -31,6 +31,11 @@ Decisions made after approval (stages `plan`, `build`, `review`, `ship`) that no
 - `- D<n>: kept — <text>`
 - `- D<n>: reverted — <why>`
 
+Workspaces of earlier phases that are dropped:
+- `- W<n>: dropped — <why>` (the repo name for an implicit workspace)
+
+`dropped` is the only disposition for a workspace: a kept one is not listed, and a drop line is not allowed for a workspace the prd still has.
+
 The dash is an em dash. Text is required for every disposition except `done`. `done` is only valid for a task whose last status is `done`; `carried` and `dropped` are not valid for a planned task that is `done`. Design-stage decisions and `U<n>` prompt ids are never listed: the approved `prd-p<N-1>.md` already holds the design decisions.
 
 A carried task keeps its id and file; `register.py` records it in the new phase. If the new prd changes what it must do, drop it and let the planner write a new task.
@@ -51,6 +56,9 @@ Optional section, after `## Approach` and before `## Boundaries`. Use it when on
 - Every branch, in `- Branch:` and in workspace lines, is `<type>/<key>[-<desc>]`: a Conventional Commits type (feat, fix, refactor, perf, chore, docs, test, build, ci, style, revert), then the key as written.
 - If the section declares a workspace for a repo, every task of that repo must name one (see [task-format.md](./task-format.md)).
 - A stacked workspace's tasks start only after all tasks of its base workspace are done or dropped; its worktree is created only then (see worktree.py).
+- A new phase keeps every workspace registered in an earlier phase, declared or implicit, or drops it under `## Carried over`.
+- A workspace is the same across phases when repo and branch are the same; its base may change. A declared workspace also keeps its `W<n>`: it cannot be renamed or become implicit, and new work on another branch gets a new `W<n>`. An implicit workspace may become a declared one on the same repo and branch.
+- A kept workspace may have no task.
 
 ## Header and phases
 

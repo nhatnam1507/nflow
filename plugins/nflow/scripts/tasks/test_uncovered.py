@@ -87,6 +87,14 @@ class UncoveredTests(Base):
                               capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((0, "[]"), (proc.returncode, proc.stdout.strip()))
 
+    def test_kept_workspace_commits_listed(self):
+        self.branch(BRANCH)
+        sha = commit(self.repo, "z.txt")
+        self.register(workspace())
+        jf.close_phase(KEY)
+        jf.workspace_event(KEY, "kept", workspace())
+        self.assertEqual([("W1", sha)], self.listed())
+
     def test_deleted_branch_skipped(self):
         self.branch(BRANCH)
         sha = commit(self.repo, "z.txt")

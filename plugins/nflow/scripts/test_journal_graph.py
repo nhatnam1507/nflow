@@ -232,6 +232,66 @@ class WorkspaceTests(Base):
                          str(paths.home() / "worktrees" / "calc" / "feat-b"))
 
 
+class KeptWorkspaceTests(Base):
+    def setUp(self):
+        super().setUp()
+        jf.close_phase(KEY)
+
+    def followup(self, task_id, workspace):
+        jf.task(KEY, task_id, kind="followup", phase=2, workspace=workspace)
+
+    def verify(self, workspace):
+        task_id = journal.verify_id(2, workspace["name"])
+        jf.task(KEY, task_id, kind="template", stage="review", phase=2, workspace=workspace)
+        return task_id
+
+    def test_workspace_list_with_kept(self):
+        ten = {"name": "W10", "repo": "calc", "branch": "feat/j", "base": "main"}
+        alpha = {"name": "alpha", "repo": "alpha", "branch": "feat/a", "base": "main"}
+        zeta = {"name": "zeta", "repo": "zeta", "branch": "feat/z", "base": "main"}
+        jf.task(KEY, "T1", phase=2, workspace=zeta)
+        jf.task(KEY, "T2", phase=2, workspace=W2)
+        for ws in (ten, alpha, W2, W1):
+            jf.workspace_event(KEY, "kept", ws)
+        self.assertEqual(journal.workspace_list(self.replay()), [W1, W2, ten, alpha, zeta])
+
+    def test_workspace_finished_kept(self):
+        jf.workspace_event(KEY, "kept", W1)
+        self.assertTrue(journal.workspace_finished(self.replay(), "W1"))
+        self.assertFalse(journal.workspace_finished(self.replay(), "W2"))
+        verify = self.verify(W1)
+        self.assertFalse(journal.workspace_finished(self.replay(), "W1"))
+        jf.status(KEY, verify, "done", phase=2)
+        self.assertTrue(journal.workspace_finished(self.replay(), "W1"))
+
+    def test_workspace_idle(self):
+        def idle(name="W1"):
+            return journal.workspace_idle(self.replay(), name)
+
+        jf.workspace_event(KEY, "kept", W1)
+        self.assertTrue(idle())
+        self.assertFalse(idle("W2"))
+        self.followup("T1", W1)
+        self.assertFalse(idle(), "pending follow-up")
+        jf.status(KEY, "T1", "blocked", phase=2)
+        self.assertFalse(idle(), "blocked follow-up")
+        jf.status(KEY, "T1", "dropped", phase=2)
+        self.assertTrue(idle())
+        verify = self.verify(W1)
+        self.assertFalse(idle(), "open verify")
+        jf.status(KEY, verify, "done", phase=2)
+        self.assertTrue(idle())
+        jf.task(KEY, "T2", phase=2, workspace=W1)
+        self.assertFalse(idle(), "planned task")
+
+    def test_worktrees_missing_skips_idle(self):
+        jf.workspace_event(KEY, "kept", W1)
+        jf.workspace_event(KEY, "kept", W3)
+        self.assertEqual(journal.worktrees_missing(self.replay()), [])
+        self.followup("T1", W3)
+        self.assertEqual(journal.worktrees_missing(self.replay()), ["W3"])
+
+
 class StageTests(Base):
     def test_current_stage(self):
         self.assertEqual(journal.current_stage(self.replay()), "design")

@@ -215,6 +215,41 @@ class CleanTests(Base):
                 self.assertNotIn(W1["branch"], self.branches())
                 (paths.key_dir(KEY) / "journal.jsonl").unlink()
 
+    def test_kept_workspace_waiting_on_base_keeps_branch(self):
+        stacked = {**W2, "base": "W1"}
+        self.register(stacked, 1, done=True)
+        jf.close_phase(KEY)
+        jf.task(KEY, "T2", phase=2, workspace=W1)
+        jf.workspace_event(KEY, "kept", stacked)
+        jf.task(KEY, "T3", kind="followup", phase=2, workspace=stacked)
+        self.add_worktree(stacked)
+        lines = self.clean_ok()
+        self.assertEqual({"workspace": "W2", "worker": "none", "worktree": "removed", "branch": "kept",
+                          "reason": "unfinished", "code": "unfinished"}, lines[1])
+        self.assertIn(stacked["branch"], self.branches())
+
+    def keep_w1(self):
+        """W1 is done in phase 1 and kept, without tasks, in phase 2."""
+        self.register(W1, 1, done=True)
+        jf.close_phase(KEY)
+        jf.task(KEY, "T2", phase=2, workspace=W2)
+        jf.workspace_event(KEY, "kept", W1)
+
+    def test_kept_workspace_is_cleaned(self):
+        self.keep_w1()
+        path = self.add_worktree(W1)
+        lines = self.clean_ok()
+        self.assertEqual({"workspace": "W1", "worker": "none", "worktree": "removed", "branch": "deleted"}, lines[0])
+        self.assertFalse(path.exists())
+        self.assertNotIn(W1["branch"], self.branches())
+
+    def test_kept_workspace_without_worktree(self):
+        self.keep_w1()
+        git(self.repo, "branch", W1["branch"], "main")
+        lines = self.clean_ok()
+        self.assertEqual({"workspace": "W1", "worker": "none", "worktree": "missing", "branch": "kept"}, lines[0])
+        self.assertIn(W1["branch"], self.branches())
+
     def test_line_shape(self):
         self.register(W1, 1, done=True)
         self.register(W2, 2)

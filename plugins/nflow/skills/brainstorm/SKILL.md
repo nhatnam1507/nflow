@@ -46,7 +46,7 @@ Scripts exit 0 (JSON on stdout), 1 (a known refusal, `error[<code>]` on stderr),
 
 The key names the docs directory and links sessions. The first word of the argument is the key when it is the only word, when it is a Jira key (`[A-Z]+-[0-9]+`), or when `~/.nflow/<word>/` already holds a `journal.jsonl` or a `prd.md`. Otherwise the key comes from the `[A-Z]+-[0-9]+` in the current branch. Free text without a key gives a null key. If `key` is null, ask with AskUserQuestion: offer 1–2 short kebab-case keys generated from the goal (e.g. `alert-grpc-get`); the user can type a Jira key via Other. Then run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/state.py" ${CLAUDE_SESSION_ID} <key>`.
 
-With a key, `plan` is `{dir, prd, tasks, journal, archives, branch, next_task}` and `~/.nflow/<key>/` exists. `prd` is `{status, phase}` or null. Use those paths; `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" <key> [prd|tasks|journal]` prints one of them again.
+With a key, `plan` is `{dir, prd, tasks, journal, archives, branch, next_task, workspaces}` and `~/.nflow/<key>/` exists. `prd` is `{status, phase}` or null. `workspaces` lists `{name, repo, branch, base, branch_exists}` for every workspace the prd being designed must keep or drop; it is `[]` without an earlier or approved phase. Use those paths; `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/plans/path.py" <key> [prd|tasks|journal]` prints one of them again.
 
 The dir holds one `journal.jsonl` for the key's whole life (tasks, statuses, reviews, decisions, prompts, worktrees), the live `prd.md`, the task files in `tasks/`, and one `prd-p<N>.md` archive per closed phase. `sessions/` holds the records of the sessions working on this key (`leader.json`, `worker.json`, `worker-<workspace>.json`); hooks manage them, never touch them. Archives are history only; a hook blocks edits to them. Format: "Header and phases" in [references/prd-format.md](references/prd-format.md).
 
@@ -86,7 +86,7 @@ Template task `P<N>.clarify`. Use AskUserQuestion in rounds of up to 4 questions
    - Option 1 (recommended when the change fits one review): a single PR per repo, no `## Workspaces` section.
    - Option 2: a split into workspaces. Show the proposed lines in the option, one per workspace: `W<n>: repo=<name> branch=<branch> base=<branch or W<m>>`. Branch names are `<type>/<key>-<suffix>` (type: feat, fix, refactor, chore, ...; key as written). A stacked chain uses `base=W<m>` of the previous workspace.
    - The recorded answer decides whether step 4 adds `## Workspaces`. A cross-repo change already gets one implicit workspace per repo, so the section is needed only when one repo needs several PRs. The planner is never asked to invent a split.
-4. **Previous work** — only when step 2 read an approved prd with planned tasks. From the new requirement decide each line that `## Carried over` will hold: every planned task (`done` when the built work stands, `carried` when it is still required, `dropped` when the new plan no longer needs it), every follow-up task (`kept` or `reverted` when it is done, `carried` or `dropped` when it is not) and every decision made after approval that no later decision supersedes (`kept` or `reverted`). Ask with AskUserQuestion only about an item the new requirement does not settle, one option per disposition.
+4. **Previous work** — only when step 2 read an approved prd with planned tasks. From the new requirement decide each line that `## Carried over` will hold: every planned task (`done` when the built work stands, `carried` when it is still required, `dropped` when the new plan no longer needs it), every follow-up task (`kept` or `reverted` when it is done, `carried` or `dropped` when it is not) and every decision made after approval that no later decision supersedes (`kept` or `reverted`). Ask with AskUserQuestion only about an item the new requirement does not settle, one option per disposition. Every entry of `plan.workspaces` is kept by default, also when it has no task in the new phase. Drop one only on the user's recorded answer. Ask about an entry whose `branch_exists` is false, or one the new requirement makes obsolete.
 5. **Acceptance** — how we check it is done (behavior, API contract, tests, edge cases).
 6. **Constraints** — compatibility, performance, rollout, deadlines.
 
@@ -107,6 +107,8 @@ For an approved prd with planned tasks, run `archive.py` right before the first 
 - decision of the closed phase made after approval that no later decision supersedes: `- D<n>: kept — <text>` or `- D<n>: reverted — <why>`
 
 `- T<n>: done` is only for a task whose last status is `done`; `carried` and `dropped` are not for a `done` one. Never list a `U<n>` prompt id. Format: "Carried over" in [references/prd-format.md](references/prd-format.md).
+
+Restate every kept workspace: the same `W<n>` line (same repo and branch), or for an implicit one its `- Repo:` line and the same `- Branch:`. Keep `base=W<m>`; never replace it with the literal branch of a kept workspace. A kept workspace may have no task. To drop a workspace, remove it from the prd and add `- W<n>: dropped — <why>` (the repo name for an implicit workspace) under `## Carried over`.
 
 The prd carries goal, scope, acceptance criteria, and approach only. No Changes table, no Test plan table — the planner decomposes the work in step 7.
 
@@ -213,7 +215,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/register.py" <key>
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.register done
 ```
 
-`register.py` validates every new task, checks the dependency graph (no cycles, no unknown `After:` targets, no two same-repo tasks changing one file without an `After:` path between them), resolves each task's workspace (without a `## Workspaces` section a workspace is a repo), carries or drops the tasks the prd lists, and journals the registration. It prints `{registered, skipped, carried, dropped, workspaces, waves, unlinked}`: `waves` is the parallel order (a build session runs every task of a wave at once, once the earlier waves are done), `unlinked` maps a task to the `After:` ids it shares no file with, so only code use can justify those edges.
+`register.py` validates every new task, checks the dependency graph (no cycles, no unknown `After:` targets, no two same-repo tasks changing one file without an `After:` path between them), resolves each task's workspace (without a `## Workspaces` section a workspace is a repo), carries or drops the tasks the prd lists, and journals the registration, with the kept and dropped workspaces. It prints `{registered, skipped, carried, dropped, kept_workspaces, dropped_workspaces, workspaces, waves, unlinked}`: `waves` is the parallel order (a build session runs every task of a wave at once, once the earlier waves are done), `unlinked` maps a task to the `After:` ids it shares no file with, so only code use can justify those edges.
 
 When `register.py` (or the dry run) refuses (exit 1, `error[invalid_plan]`, one line per error): run `set_status.py <key> P<N>.decompose pending` (from `done`; one attempt) and re-invoke the planner with the errors, or re-open the decision with the user if the error comes from the prd. Never hand-edit a task to silence the validator without understanding the error. At the cap (5 attempts), show the remaining errors to the user and let them decide.
 
@@ -234,7 +236,7 @@ Then set up the worktrees:
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key>
 ```
 
-A hook shows the user what it will do per workspace (create, reuse an existing checkout, or wait for a stacked base) and asks before it runs. If the user declines, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key> --decline`: it creates nothing and records the no, so this step counts as done. Tell them to run the command without `--decline` when ready. Otherwise read the JSON lines it prints (`workspace`, `repo`, `branch`, `base`, `worktree`, `action`: `created`, `reused`, `waiting` or `error`). If it exits 1, report the `error[worktree_failed]` lines and do not claim the hand-off is ready. Once the worktrees are recorded (or declined), close the task:
+A hook shows the user what it will do per workspace (create, reuse an existing checkout, or wait for a stacked base) and asks before it runs. If the user declines, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/worktree.py" <key> --decline`: it creates nothing and records the no, so this step counts as done. Tell them to run the command without `--decline` when ready. Otherwise read the JSON lines it prints (`workspace`, `repo`, `branch`, `base`, `worktree`, `action`: `created`, `reused`, `waiting`, `idle` or `error`). If it exits 1, report the `error[worktree_failed]` lines and do not claim the hand-off is ready. Once the worktrees are recorded (or declined), close the task:
 
 ```
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tasks/set_status.py" <key> P<N>.worktrees done
@@ -255,6 +257,8 @@ For a workspace whose `action` is `waiting`, use this line instead (a stacked wo
 ```
   <workspace> (<branch>): worktree not created yet, its base <base> must finish first; then run python3 "<plugin scripts>/worktree.py" <key> and start the session there
 ```
+
+For a workspace whose `action` is `idle` (a kept workspace with nothing open), print no line that asks to start a session.
 
 For one workspace:
 

@@ -116,6 +116,11 @@ def implicit(branch, repo):
     return {"name": repo, "repo": repo, "branch": branch, "base": "main"}
 
 
+def place(ws):
+    """What identifies a workspace across phases: its repo and branch, worded as the messages show it."""
+    return f"repo {ws['repo']}, branch {ws['branch']}"
+
+
 def resolve(branch, workspaces, repo, declared):
     """(workspace, error) for a task in `repo` that names workspace `declared` (or None)."""
     if declared is not None:
@@ -130,6 +135,14 @@ def resolve(branch, workspaces, repo, declared):
     if branch is None:
         return None, f"repo '{repo}' declares no workspaces, so the prd header needs '- Branch: <type>/<key>-<desc>'"
     return implicit(branch, repo), None
+
+
+def prd_workspaces(prd_lines):
+    """{name: workspace} the PRD has: the declared ones, and the implicit one of each repo without any."""
+    declared = read(prd_lines)[0]
+    repos = parse_repos(prd_lines[:frontmatter.header_end(prd_lines)])[0]
+    branch = read_branch(prd_lines)
+    return {**declared, **{repo: ws for repo in repos if (ws := resolve(branch, declared, repo, None)[0])}}
 
 
 def parse_repos(lines):

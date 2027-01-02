@@ -7,19 +7,22 @@ defaults to ~/.nflow). Repo paths come from the '- Repo:' header lines of <NFLOW
 A workspace based on another workspace (base W<n>) waits until every planned task of that base is done or
 dropped and, until it has a worktree, the base worktree has no uncommitted changes (fleet.base_hold),
 then forks from the current tip of the base workspace's branch.
+A kept workspace (from an earlier phase, without a planned task) is idle while it has no open task: its
+checkout is reused when its branch is checked out, else nothing is created. Its branch is never re-created.
 
 CLI:
   worktree.py <key> [--dry-run | --decline]
       print one JSON line per workspace, in workspace order:
         {workspace, repo, branch, base, worktree, action[, reason]}
-      action is created | reused | waiting | error; reason is set only for waiting and error.
+      action is created | reused | waiting | idle | error; reason is set for waiting, idle and error.
       A created worktree gets a copy of the gitignored files listed in <repo>/.worktreeinclude.
       worktree is the checkout the workspace uses. Every created or reused workspace is journaled
       as a 'worktree' event {workspace, path, action, stage: plan}, so gate.py and the hooks name the real
       checkout. --dry-run changes nothing and reports create | reuse instead of created | reused.
       --decline creates nothing and journals action declined for every workspace that is not
-      waiting and has no worktree event yet: it records the user's no, so brainstorm's hand-off
-      step counts as done. A workspace with a recorded checkout keeps it and is reported as is.
+      waiting or idle and has no worktree event yet: it records the user's no, so brainstorm's hand-off
+      step counts as done. A workspace with a recorded checkout keeps it and is reported as is,
+      except an idle one, reported idle.
       A finished workspace (every planned task done or dropped) whose branch is gone is an error,
       never re-created.
 Exit 0: JSON lines on stdout. Exit 1: error[<code>]: <msg> on stderr (error[worktree_failed], one line per failing workspace, when any action is error; the JSON lines are still printed). Exit 2: usage. Exit 3: bug (error[internal]).
@@ -30,6 +33,8 @@ from pathlib import Path
 from utils import entry, fleet, git, journal, paths, workspaces
 from utils.errors import NflowError
 import validate_task
+
+IDLE_REASON = "no task in this phase; its worktree is created when it gets a follow-up task"
 
 
 def checkouts(repo, prune=True):
@@ -121,11 +126,19 @@ def run(key, dry_run=False, decline=False):
         result = {"workspace": ws["name"], "repo": ws["repo"], "branch": ws["branch"],
                   "base": ws["base"], "worktree": str(target)}
         base = workspaces.base_workspace(ws)
-        hold = fleet.base_hold(state, ws)
-        if hold is not None:
-            result.update(action="waiting", reason=hold)
-        elif ws["repo"] not in repos:
+        if ws["repo"] not in repos:
             result.update(action="error", reason=f"repo {ws['repo']} is not in the header of {prd}")
+        elif journal.workspace_idle(state, ws["name"]):
+            holder = None if decline else checkouts(repos[ws["repo"]], prune=not dry_run).get(ws["branch"])
+            if holder is None:
+                result.update(action="idle", reason=IDLE_REASON)
+            else:
+                result.update(action="reuse" if dry_run else "reused", worktree=holder)
+        elif journal.workspace_kept(state, ws["name"]) and not git.branch_exists(repos[ws["repo"]], ws["branch"]):
+            result.update(action="error", reason=f"branch {ws['branch']} does not exist; a kept workspace's branch "
+                                                 "is never re-created, a new phase can drop the workspace")
+        elif (hold := fleet.base_hold(state, ws)) is not None:
+            result.update(action="waiting", reason=hold)
         elif finished(state, ws) and not git.branch_exists(repos[ws["repo"]], ws["branch"]):
             result.update(action="error", reason=f"{ws['name']} is finished but branch {ws['branch']} no longer "
                                                  "exists; a finished workspace is never re-created")
